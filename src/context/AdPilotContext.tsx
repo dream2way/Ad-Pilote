@@ -1,0 +1,1060 @@
+"use client";
+
+import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  INITIAL_AD_ACCOUNTS,
+  INITIAL_AD_SETS,
+  INITIAL_ADS,
+  INITIAL_AI_THREADS,
+  INITIAL_AUTOMATION_RULES,
+  INITIAL_CAMPAIGNS,
+  INITIAL_CLIENTS,
+  INITIAL_EXECUTION_LOGS,
+  INITIAL_FOLLOW_UPS,
+  INITIAL_LEADS,
+  INITIAL_MEDIA_ASSETS,
+  INITIAL_NOTIFICATIONS,
+  INITIAL_PENDING_APPROVALS,
+  INITIAL_RECOMMENDATIONS,
+  INITIAL_SECURITY_LOGS,
+  INITIAL_TEAM,
+} from "@/lib/seed-data";
+import type {
+  AdCreative,
+  AdSet,
+  AIChatThread,
+  AIRecommendation,
+  AppNotification,
+  AutomationExecutionLog,
+  AutomationRule,
+  Campaign,
+  Client,
+  Lead,
+  LeadFollowUp,
+  LeadStage,
+  MediaAsset,
+  MetaAdAccount,
+  PendingApproval,
+  SecurityLog,
+  TeamMember,
+  WorkflowNode,
+} from "@/lib/types";
+
+export interface ToastItem {
+  id: string;
+  title: string;
+  description?: string;
+  variant?: "success" | "info" | "warning";
+}
+
+interface PersistedState {
+  clients: Client[];
+  adAccounts: MetaAdAccount[];
+  campaigns: Campaign[];
+  adSets: AdSet[];
+  ads: AdCreative[];
+  mediaAssets: MediaAsset[];
+  recommendations: AIRecommendation[];
+  automationRules: AutomationRule[];
+  pendingApprovals: PendingApproval[];
+  executionLogs: AutomationExecutionLog[];
+  leads: Lead[];
+  followUps: LeadFollowUp[];
+  aiThreads: AIChatThread[];
+  teamMembers: TeamMember[];
+  notifications: AppNotification[];
+  securityLogs: SecurityLog[];
+}
+
+const STORAGE_KEY = "adpilote_prototype_state_v1";
+const THEME_KEY = "adpilote_theme_v1";
+
+function getInitialPersistedState(): PersistedState {
+  return {
+    clients: INITIAL_CLIENTS,
+    adAccounts: INITIAL_AD_ACCOUNTS,
+    campaigns: INITIAL_CAMPAIGNS,
+    adSets: INITIAL_AD_SETS,
+    ads: INITIAL_ADS,
+    mediaAssets: INITIAL_MEDIA_ASSETS,
+    recommendations: INITIAL_RECOMMENDATIONS,
+    automationRules: INITIAL_AUTOMATION_RULES,
+    pendingApprovals: INITIAL_PENDING_APPROVALS,
+    executionLogs: INITIAL_EXECUTION_LOGS,
+    leads: INITIAL_LEADS,
+    followUps: INITIAL_FOLLOW_UPS,
+    aiThreads: INITIAL_AI_THREADS,
+    teamMembers: INITIAL_TEAM,
+    notifications: INITIAL_NOTIFICATIONS,
+    securityLogs: INITIAL_SECURITY_LOGS,
+  };
+}
+
+const SERVER_SNAPSHOT: PersistedState = getInitialPersistedState();
+let clientState: PersistedState = SERVER_SNAPSHOT;
+let storageLoaded = false;
+const stateListeners = new Set<() => void>();
+
+function subscribeState(listener: () => void) {
+  stateListeners.add(listener);
+  return () => {
+    stateListeners.delete(listener);
+  };
+}
+
+function getClientSnapshot(): PersistedState {
+  if (!storageLoaded && typeof window !== "undefined") {
+    storageLoaded = true;
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<PersistedState>;
+        clientState = { ...SERVER_SNAPSHOT, ...parsed };
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+  return clientState;
+}
+
+function getServerSnapshot(): PersistedState {
+  return SERVER_SNAPSHOT;
+}
+
+let clientTheme: "light" | "dark" = "light";
+let themeLoaded = false;
+const themeListeners = new Set<() => void>();
+
+function subscribeTheme(listener: () => void) {
+  themeListeners.add(listener);
+  return () => {
+    themeListeners.delete(listener);
+  };
+}
+
+function getThemeSnapshot(): "light" | "dark" {
+  if (!themeLoaded && typeof window !== "undefined") {
+    themeLoaded = true;
+    try {
+      const saved = window.localStorage.getItem(THEME_KEY);
+      if (saved === "dark" || saved === "light") {
+        clientTheme = saved;
+      }
+    } catch {
+      // Ignore
+    }
+  }
+  return clientTheme;
+}
+
+function getServerThemeSnapshot(): "light" | "dark" {
+  return "light";
+}
+
+interface AdPilotContextValue extends PersistedState {
+  selectedAgency: string;
+  setSelectedAgency: (agency: string) => void;
+  selectedClientId: string;
+  setSelectedClientId: (clientId: string) => void;
+  selectedAccountId: string;
+  setSelectedAccountId: (accountId: string) => void;
+  dateRange: string;
+  setDateRange: (range: string) => void;
+  comparePrevPeriod: boolean;
+  setComparePrevPeriod: (v: boolean) => void;
+  theme: "light" | "dark";
+  toggleTheme: () => void;
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: (v: boolean) => void;
+  mobileMenuOpen: boolean;
+  setMobileMenuOpen: (v: boolean) => void;
+  commandOpen: boolean;
+  setCommandOpen: (v: boolean) => void;
+  toasts: ToastItem[];
+  showToast: (title: string, description?: string, variant?: ToastItem["variant"]) => void;
+  dismissToast: (id: string) => void;
+  resetDemoData: () => void;
+
+  // Filtered views based on topbar client/account selectors
+  filteredAccounts: MetaAdAccount[];
+  filteredCampaigns: Campaign[];
+  filteredAdSets: AdSet[];
+  filteredAds: AdCreative[];
+  filteredLeads: Lead[];
+  unreadNotificationsCount: number;
+  pendingApprovalsCount: number;
+
+  // Mutations
+  addClient: (client: Omit<Client, "id" | "activeSince" | "adAccountsCount" | "totalSpend" | "totalLeads" | "blendedCpl" | "roas" | "status">) => Client;
+  syncAdAccount: (accountId: string) => void;
+  reconnectAdAccount: (accountId: string) => void;
+  disconnectAdAccount: (accountId: string) => void;
+  connectMetaAccount: (payload: {
+    businessPortfolio: string;
+    facebookPage: string;
+    instagramHandle: string;
+    adAccountLabel: string;
+  }) => void;
+  addCampaign: (campaign: Omit<Campaign, "id" | "spent" | "results" | "cpl" | "roas" | "frequency" | "cpm" | "cpc" | "ctr" | "impressions" | "reach" | "clicks">) => Campaign;
+  updateCampaign: (id: string, patch: Partial<Campaign>) => void;
+  toggleCampaignStatus: (id: string) => void;
+  addAdSet: (adSet: Omit<AdSet, "id" | "spent" | "reach" | "impressions" | "clicks" | "results" | "resultsLabel" | "cpl" | "ctr">) => AdSet;
+  addAd: (ad: Omit<AdCreative, "id" | "impressions" | "clicks" | "ctr" | "spent" | "leads" | "thumbstopRate">) => AdCreative;
+  addMediaAsset: (asset: Omit<MediaAsset, "id" | "uploadedAt">) => MediaAsset;
+  applyRecommendation: (id: string) => void;
+  dismissRecommendation: (id: string) => void;
+  refreshRecommendations: () => void;
+  toggleRuleStatus: (id: string) => void;
+  addAutomationRule: (rule: Omit<AutomationRule, "id" | "executions" | "status" | "nodes">) => AutomationRule;
+  updateRuleNodes: (id: string, nodes: WorkflowNode[], enable?: boolean) => void;
+  approvePendingAction: (id: string) => void;
+  rejectPendingAction: (id: string) => void;
+  addLead: (lead: {
+    name: string;
+    phone: string;
+    email: string;
+    clientId: string;
+    campaignName?: string;
+  }) => Lead;
+  moveLeadStage: (leadId: string, stage: LeadStage) => void;
+  assignLead: (leadId: string, assignee: string) => void;
+  addLeadNote: (leadId: string, text: string) => void;
+  completeFollowUp: (followUpId: string) => void;
+  rescheduleFollowUp: (followUpId: string, newDate: string) => void;
+  addAiThread: (title?: string) => AIChatThread;
+  sendAiMessage: (threadId: string, prompt: string) => void;
+  applyAiThreadRecommendation: (threadId: string, messageId: string) => void;
+  inviteTeamMember: (member: { name: string; email: string; role: TeamMember["role"]; assignedClients: string[] }) => void;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
+}
+
+const AdPilotContext = createContext<AdPilotContextValue | null>(null);
+
+export function AdPilotProvider({ children }: { children: React.ReactNode }) {
+  const state = useSyncExternalStore(subscribeState, getClientSnapshot, getServerSnapshot);
+  const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
+
+  const setState = (updater: (prev: PersistedState) => PersistedState) => {
+    const next = updater(getClientSnapshot());
+    clientState = next;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore quota errors
+    }
+    stateListeners.forEach((l) => l());
+  };
+
+  const [selectedAgency, setSelectedAgency] = useState("Dream2Way Digital");
+  const [selectedClientId, setSelectedClientId] = useState("all");
+  const [selectedAccountId, setSelectedAccountId] = useState("all");
+  const [dateRange, setDateRange] = useState("Last 30 Days (Nov 2 – Dec 1)");
+  const [comparePrevPeriod, setComparePrevPeriod] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  // Sync theme class to <html> element
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+  }, [theme]);
+
+  // Global Cmd+K / Ctrl+K shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const showToast = (title: string, description?: string, variant: ToastItem["variant"] = "success") => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev, { id, title, description, variant }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  };
+
+  const dismissToast = (id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const toggleTheme = () => {
+    const next: "light" | "dark" = theme === "light" ? "dark" : "light";
+    clientTheme = next;
+    try {
+      window.localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // Ignore
+    }
+    themeListeners.forEach((l) => l());
+  };
+
+  const resetDemoData = () => {
+    const fresh = getInitialPersistedState();
+    clientState = fresh;
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+    stateListeners.forEach((l) => l());
+    setSelectedClientId("all");
+    setSelectedAccountId("all");
+    showToast("Demo data restored", "All sample campaigns, leads, and rules were reset.");
+  };
+
+  const filteredAccounts = useMemo(() => {
+    return state.adAccounts.filter((acc) => {
+      if (selectedClientId !== "all" && acc.clientId !== selectedClientId) return false;
+      if (selectedAccountId !== "all" && acc.id !== selectedAccountId) return false;
+      return true;
+    });
+  }, [state.adAccounts, selectedClientId, selectedAccountId]);
+
+  const filteredCampaigns = useMemo(() => {
+    return state.campaigns.filter((c) => {
+      if (selectedClientId !== "all" && c.clientId !== selectedClientId) return false;
+      if (selectedAccountId !== "all" && c.adAccountId !== selectedAccountId) return false;
+      return true;
+    });
+  }, [state.campaigns, selectedClientId, selectedAccountId]);
+
+  const filteredAdSets = useMemo(() => {
+    const allowedCampaignIds = new Set(filteredCampaigns.map((c) => c.id));
+    return state.adSets.filter((a) => {
+      if (selectedClientId !== "all" && a.clientId !== selectedClientId) return false;
+      if (selectedAccountId !== "all" && !allowedCampaignIds.has(a.campaignId)) return false;
+      return true;
+    });
+  }, [state.adSets, filteredCampaigns, selectedClientId, selectedAccountId]);
+
+  const filteredAds = useMemo(() => {
+    const allowedCampaignIds = new Set(filteredCampaigns.map((c) => c.id));
+    return state.ads.filter((ad) => {
+      if (selectedClientId !== "all" && ad.clientId !== selectedClientId) return false;
+      if (selectedAccountId !== "all" && !allowedCampaignIds.has(ad.campaignId)) return false;
+      return true;
+    });
+  }, [state.ads, filteredCampaigns, selectedClientId, selectedAccountId]);
+
+  const filteredLeads = useMemo(() => {
+    return state.leads.filter((lead) => {
+      if (selectedClientId !== "all" && lead.clientId !== selectedClientId) return false;
+      return true;
+    });
+  }, [state.leads, selectedClientId]);
+
+  const unreadNotificationsCount = useMemo(
+    () => state.notifications.filter((n) => !n.read).length,
+    [state.notifications]
+  );
+
+  const pendingApprovalsCount = useMemo(
+    () => state.pendingApprovals.filter((a) => a.status === "Pending").length,
+    [state.pendingApprovals]
+  );
+
+  const addClient: AdPilotContextValue["addClient"] = (input) => {
+    const id = input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + Math.floor(Math.random() * 100);
+    const created: Client = {
+      ...input,
+      id,
+      activeSince: "Dec 2026",
+      adAccountsCount: 0,
+      totalSpend: 0,
+      totalLeads: 0,
+      blendedCpl: 0,
+      roas: 0,
+      status: "Active",
+    };
+    setState((prev) => ({
+      ...prev,
+      clients: [created, ...prev.clients],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Created isolated client workspace: ${created.name}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Client workspace created", `${created.name} is ready for Meta ad account mapping.`);
+    return created;
+  };
+
+  const syncAdAccount = (accountId: string) => {
+    setState((prev) => ({
+      ...prev,
+      adAccounts: prev.adAccounts.map((acc) =>
+        acc.id === accountId ? { ...acc, lastSync: "Just now" } : acc
+      ),
+    }));
+    showToast("Meta Ad Account synced", `Pulled latest metrics for ${accountId}.`);
+  };
+
+  const reconnectAdAccount = (accountId: string) => {
+    setState((prev) => ({
+      ...prev,
+      adAccounts: prev.adAccounts.map((acc) =>
+        acc.id === accountId
+          ? { ...acc, permissionStatus: "Healthy", lastSync: "Just now" }
+          : acc
+      ),
+    }));
+    showToast("Meta OAuth re-authorized", `Permissions restored for ${accountId}.`);
+  };
+
+  const disconnectAdAccount = (accountId: string) => {
+    setState((prev) => ({
+      ...prev,
+      adAccounts: prev.adAccounts.map((acc) =>
+        acc.id === accountId ? { ...acc, permissionStatus: "Auth Expired" } : acc
+      ),
+    }));
+    showToast("Ad Account disconnected", `OAuth token revoked for ${accountId}.`, "warning");
+  };
+
+  const connectMetaAccount: AdPilotContextValue["connectMetaAccount"] = ({
+    businessPortfolio,
+    facebookPage,
+    instagramHandle,
+    adAccountLabel,
+  }) => {
+    const newId = `act_${Math.floor(100000000 + Math.random() * 899999999)}`;
+    const newAccount: MetaAdAccount = {
+      id: newId,
+      name: adAccountLabel.split("(")[0].trim() || "New Meta Account",
+      businessPortfolio: businessPortfolio.split("(")[0].trim(),
+      clientId: "skv-mattress",
+      clientName: "SKV Mattress",
+      currency: "INR (₹)",
+      timezone: "Asia/Kolkata",
+      lastSync: "Just now",
+      permissionStatus: "Healthy",
+      monthlySpendCap: 250000,
+      spend30d: 0,
+      activeCampaigns: 0,
+      assets: [
+        {
+          id: `ast-${Date.now()}-1`,
+          assetType: "Facebook Page",
+          assetName: facebookPage,
+          identifier: `pg_${Math.floor(100000000 + Math.random() * 899999999)}`,
+          rolePermission: "Advertiser + Lead Retrieval",
+          status: "Active",
+        },
+        {
+          id: `ast-${Date.now()}-2`,
+          assetType: "Instagram Account",
+          assetName: instagramHandle,
+          identifier: `ig_${Math.floor(100000000 + Math.random() * 899999999)}`,
+          rolePermission: "Connected IG Identity",
+          status: "Active",
+        },
+      ],
+    };
+    setState((prev) => ({
+      ...prev,
+      adAccounts: [newAccount, ...prev.adAccounts],
+    }));
+    showToast("Meta Connection Confirmed", `${newAccount.name} linked in Prototype Mode.`);
+  };
+
+  const addCampaign: AdPilotContextValue["addCampaign"] = (input) => {
+    const created: Campaign = {
+      ...input,
+      id: `cmp_${Math.floor(91000 + Math.random() * 8999)}`,
+      spent: 0,
+      results: 0,
+      cpl: 0,
+      roas: 0,
+      frequency: 1.0,
+      cpm: 0,
+      cpc: 0,
+      ctr: 0,
+      impressions: 0,
+      reach: 0,
+      clicks: 0,
+    };
+    setState((prev) => ({
+      ...prev,
+      campaigns: [created, ...prev.campaigns],
+    }));
+    showToast(
+      created.status === "Draft" ? "Campaign draft saved" : "Campaign submitted (Prototype)",
+      `${created.name} added to ${created.clientName}.`
+    );
+    return created;
+  };
+
+  const updateCampaign = (id: string, patch: Partial<Campaign>) => {
+    setState((prev) => ({
+      ...prev,
+      campaigns: prev.campaigns.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+    }));
+    showToast("Campaign updated", "Changes saved in prototype workspace.");
+  };
+
+  const toggleCampaignStatus = (id: string) => {
+    let nextStatus = "Paused";
+    setState((prev) => ({
+      ...prev,
+      campaigns: prev.campaigns.map((c) => {
+        if (c.id !== id) return c;
+        nextStatus = c.status === "Active" ? "Paused" : "Active";
+        return { ...c, status: nextStatus as Campaign["status"] };
+      }),
+    }));
+    showToast(`Campaign ${nextStatus}`, `Updated campaign status to ${nextStatus}.`);
+  };
+
+  const addAdSet: AdPilotContextValue["addAdSet"] = (input) => {
+    const created: AdSet = {
+      ...input,
+      id: `adset-${Date.now()}`,
+      spent: 0,
+      reach: 0,
+      impressions: 0,
+      clicks: 0,
+      results: 0,
+      resultsLabel: `0 ${input.optimizationGoal}`,
+      cpl: 0,
+      ctr: 0,
+    };
+    setState((prev) => ({
+      ...prev,
+      adSets: [created, ...prev.adSets],
+    }));
+    showToast("Ad Set created", created.name);
+    return created;
+  };
+
+  const addAd: AdPilotContextValue["addAd"] = (input) => {
+    const created: AdCreative = {
+      ...input,
+      id: `ad-${Date.now()}`,
+      impressions: 0,
+      clicks: 0,
+      ctr: 0,
+      spent: 0,
+      leads: 0,
+      thumbstopRate: 0,
+    };
+    setState((prev) => ({
+      ...prev,
+      ads: [created, ...prev.ads],
+    }));
+    showToast("Advertisement saved", `${created.name} added to Ads & Creatives.`);
+    return created;
+  };
+
+  const addMediaAsset: AdPilotContextValue["addMediaAsset"] = (input) => {
+    const created: MediaAsset = {
+      ...input,
+      id: `med-${Date.now()}`,
+      uploadedAt: "Just now",
+    };
+    setState((prev) => ({
+      ...prev,
+      mediaAssets: [created, ...prev.mediaAssets],
+    }));
+    showToast("Asset uploaded", `${created.filename} added to Creative Library.`);
+    return created;
+  };
+
+  const applyRecommendation = (id: string) => {
+    const rec = state.recommendations.find((r) => r.id === id);
+    setState((prev) => ({
+      ...prev,
+      recommendations: prev.recommendations.map((r) =>
+        r.id === id ? { ...r, status: "Applied" } : r
+      ),
+      campaigns: prev.campaigns.map((c) => {
+        if (rec?.campaignId === "cmp_90124" && c.id === "cmp_90124") {
+          return { ...c, dailyBudget: 6325 };
+        }
+        return c;
+      }),
+    }));
+    showToast("AI recommendation applied", rec?.title || "Optimization queued.");
+  };
+
+  const dismissRecommendation = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      recommendations: prev.recommendations.map((r) =>
+        r.id === id ? { ...r, status: "Dismissed" } : r
+      ),
+    }));
+    showToast("Recommendation dismissed", undefined, "info");
+  };
+
+  const refreshRecommendations = () => {
+    setState((prev) => ({
+      ...prev,
+      recommendations: prev.recommendations.map((r) =>
+        r.status === "Dismissed" ? { ...r, status: "Pending" } : r
+      ),
+    }));
+    showToast("AI Scan complete", "Analyzed 4 connected Meta accounts for fresh opportunities.");
+  };
+
+  const toggleRuleStatus = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      automationRules: prev.automationRules.map((r) =>
+        r.id === id ? { ...r, status: r.status === "Active" ? "Paused" : "Active" } : r
+      ),
+    }));
+    showToast("Automation rule updated");
+  };
+
+  const addAutomationRule: AdPilotContextValue["addAutomationRule"] = (input) => {
+    const created: AutomationRule = {
+      ...input,
+      id: `rule-${Date.now()}`,
+      executions: 0,
+      status: "Active",
+      spendLimitGuardrail:
+        input.safetyMode === "Observe"
+          ? "Read-only"
+          : input.safetyMode === "Recommend"
+            ? "Approval Required"
+            : "Max ₹10,000/day shift",
+      nodes: [
+        { step: 1, kind: "TRIGGER", title: input.trigger, subtitle: "Checked every 1 hour" },
+        { step: 2, kind: "CONDITION", title: "Spend > ₹3,000", subtitle: "Status = Active · Last 24h" },
+        { step: 3, kind: "AI ANALYSIS", title: "AdPilot AI Audit", subtitle: "Diagnose efficiency signals" },
+        { step: 4, kind: "APPROVAL", title: "Safety Gate", subtitle: `Mode: ${input.safetyMode}` },
+        { step: 5, kind: "ACTION", title: "Adjust Budget / Notify", subtitle: "Log to execution history" },
+      ],
+    };
+    setState((prev) => ({
+      ...prev,
+      automationRules: [created, ...prev.automationRules],
+    }));
+    showToast("Automation workflow created", created.name);
+    return created;
+  };
+
+  const updateRuleNodes = (id: string, nodes: WorkflowNode[], enable = true) => {
+    setState((prev) => ({
+      ...prev,
+      automationRules: prev.automationRules.map((r) =>
+        r.id === id ? { ...r, nodes, status: enable ? "Active" : r.status } : r
+      ),
+    }));
+    showToast("Workflow saved & enabled", "Automation rule pipeline updated.");
+  };
+
+  const approvePendingAction = (id: string) => {
+    const item = state.pendingApprovals.find((a) => a.id === id);
+    if (!item) return;
+    setState((prev) => ({
+      ...prev,
+      pendingApprovals: prev.pendingApprovals.map((a) =>
+        a.id === id ? { ...a, status: "Approved" } : a
+      ),
+      executionLogs: [
+        {
+          id: `log-${Date.now()}`,
+          ruleName: item.ruleName,
+          triggerTime: "Just now",
+          targetCampaign: item.campaignName,
+          action: item.proposedAction,
+          approvalStatus: "Approved",
+          executionResult: "Success",
+          details: "Approved by Aarav Sharma",
+        },
+        ...prev.executionLogs,
+      ],
+    }));
+    showToast("Action approved", `${item.proposedAction} executed in prototype.`);
+  };
+
+  const rejectPendingAction = (id: string) => {
+    const item = state.pendingApprovals.find((a) => a.id === id);
+    if (!item) return;
+    setState((prev) => ({
+      ...prev,
+      pendingApprovals: prev.pendingApprovals.map((a) =>
+        a.id === id ? { ...a, status: "Rejected" } : a
+      ),
+      executionLogs: [
+        {
+          id: `log-${Date.now()}`,
+          ruleName: item.ruleName,
+          triggerTime: "Just now",
+          targetCampaign: item.campaignName,
+          action: item.proposedAction,
+          approvalStatus: "Rejected",
+          executionResult: "Rejected",
+          details: "Rejected by Aarav Sharma",
+        },
+        ...prev.executionLogs,
+      ],
+    }));
+    showToast("Action rejected", item.proposedAction, "info");
+  };
+
+  const addLead: AdPilotContextValue["addLead"] = ({
+    name,
+    phone,
+    email,
+    clientId,
+    campaignName,
+  }) => {
+    const client = state.clients.find((c) => c.id === clientId) || state.clients[0];
+    const created: Lead = {
+      id: `lead-${Date.now()}`,
+      name,
+      phone,
+      email: email || "not-provided@example.in",
+      source: "Manual Entry",
+      clientId: client.id,
+      clientName: client.name,
+      campaignName: campaignName || "Manual Agency Entry",
+      adName: "Direct Workspace Lead",
+      assignedTo: "Ananya Rao",
+      status: "New",
+      estimatedValue: 32000,
+      capturedAgo: "Just now",
+      followUpDate: "Dec 3, 2026 · 11:00 IST",
+      activities: [
+        {
+          id: `act-${Date.now()}`,
+          timestamp: "Just now",
+          text: `Lead manually recorded in ${client.name} workspace.`,
+        },
+      ],
+    };
+    setState((prev) => ({
+      ...prev,
+      leads: [created, ...prev.leads],
+    }));
+    showToast("Lead added", `${created.name} added to ${client.name}.`);
+    return created;
+  };
+
+  const moveLeadStage = (leadId: string, stage: LeadStage) => {
+    setState((prev) => ({
+      ...prev,
+      leads: prev.leads.map((l) =>
+        l.id === leadId
+          ? {
+              ...l,
+              status: stage,
+              activities: [
+                {
+                  id: `act-${Date.now()}`,
+                  timestamp: "Just now",
+                  text: `Stage updated to ${stage}.`,
+                },
+                ...l.activities,
+              ],
+            }
+          : l
+      ),
+    }));
+    showToast(`Moved to ${stage}`);
+  };
+
+  const assignLead = (leadId: string, assignee: string) => {
+    setState((prev) => ({
+      ...prev,
+      leads: prev.leads.map((l) =>
+        l.id === leadId
+          ? {
+              ...l,
+              assignedTo: assignee,
+              activities: [
+                {
+                  id: `act-${Date.now()}`,
+                  timestamp: "Just now",
+                  text: `Lead assigned to ${assignee}.`,
+                },
+                ...l.activities,
+              ],
+            }
+          : l
+      ),
+    }));
+    showToast("Lead assigned", `Assigned to ${assignee}.`);
+  };
+
+  const addLeadNote = (leadId: string, text: string) => {
+    if (!text.trim()) return;
+    setState((prev) => ({
+      ...prev,
+      leads: prev.leads.map((l) =>
+        l.id === leadId
+          ? {
+              ...l,
+              activities: [
+                {
+                  id: `act-${Date.now()}`,
+                  timestamp: "Just now",
+                  text: text.trim(),
+                },
+                ...l.activities,
+              ],
+            }
+          : l
+      ),
+    }));
+    showToast("Follow-up note saved");
+  };
+
+  const completeFollowUp = (followUpId: string) => {
+    setState((prev) => ({
+      ...prev,
+      followUps: prev.followUps.map((f) =>
+        f.id === followUpId ? { ...f, priority: "Completed" } : f
+      ),
+    }));
+    showToast("Follow-up marked complete");
+  };
+
+  const rescheduleFollowUp = (followUpId: string, newDate: string) => {
+    setState((prev) => ({
+      ...prev,
+      followUps: prev.followUps.map((f) =>
+        f.id === followUpId
+          ? { ...f, followUpDate: newDate, priority: "Scheduled" }
+          : f
+      ),
+    }));
+    showToast("Follow-up rescheduled", newDate);
+  };
+
+  const addAiThread = (title = "New Portfolio Analysis") => {
+    const thread: AIChatThread = {
+      id: `thread-${Date.now()}`,
+      title,
+      messages: [
+        {
+          id: `msg-${Date.now()}`,
+          sender: "assistant",
+          timestamp: "Sample 30d Sync",
+          content:
+            "Hello! I'm **AdPilot AI**. Ask me about your Meta ad spend, CPL spikes, creative fatigue, or client budget splits across Dream2Way Digital.",
+        },
+      ],
+    };
+    setState((prev) => ({
+      ...prev,
+      aiThreads: [thread, ...prev.aiThreads],
+    }));
+    return thread;
+  };
+
+  const sendAiMessage = (threadId: string, prompt: string) => {
+    const trimmed = prompt.trim();
+    if (!trimmed) return;
+    const lower = trimmed.toLowerCase();
+
+    let replyText =
+      "Based on your 30-day sample data (₹4,85,200 total spend, 1,482 leads, 4.2x blended ROAS), **SKV Mattress** delivers the strongest efficiency at ₹248 CPL while **ABC Electronics** accounts for most CPL inflation.";
+    let rec: AIChatThread["messages"][number]["recommendation"] | undefined = {
+      estimateText:
+        "Estimate: Reallocating ₹15,000/wk to high-CTR IG Reels cuts blended CPL by ~12% (84% confidence).",
+      actionLabel: "Apply Recommendation",
+      applied: false,
+    };
+
+    if (lower.includes("best") || lower.includes("top")) {
+      replyText =
+        "**Mattress Lead Generation** (SKV Mattress) is your top campaign with **4.6x ROAS**, **574 leads**, and **₹248 CPL**. Its **Ortho-Foam-Video-15s** creative leads at **3.31% CTR** and **38.4% thumbstop rate**.";
+      rec = {
+        estimateText:
+          "Estimate: Increasing Mattress Lead Generation budget +15% (to ₹6,325/day) yields ~82 additional monthly leads.",
+        actionLabel: "Apply Recommendation",
+        applied: false,
+      };
+    } else if (lower.includes("cpl") || lower.includes("highest")) {
+      replyText =
+        "**Summer Sales Campaign** (ABC Electronics) has the highest CPL at **₹412** (target ₹260) due to high ad frequency (**3.8**) and a low **0.64% CTR** on Audience Network placements.";
+    } else if (lower.includes("wasted") || lower.includes("waste")) {
+      replyText =
+        "AdPilot AI detected **₹18,400** (3.8% of total spend) in inefficient placements—primarily Audience Network inventory on ABC Electronics and fatigued retargeting carousels on XYZ Fitness (frequency 4.1).";
+    }
+
+    const userMsg = {
+      id: `u-${Date.now()}`,
+      sender: "user" as const,
+      timestamp: "Just now",
+      content: trimmed,
+    };
+    const aiMsg = {
+      id: `a-${Date.now() + 1}`,
+      sender: "assistant" as const,
+      timestamp: "Data: Sample 30d Sync",
+      content: replyText,
+      recommendation: rec,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      aiThreads: prev.aiThreads.map((t) =>
+        t.id === threadId
+          ? {
+              ...t,
+              title: t.messages.length <= 1 ? trimmed.slice(0, 28) : t.title,
+              messages: [...t.messages, userMsg, aiMsg],
+            }
+          : t
+      ),
+    }));
+  };
+
+  const applyAiThreadRecommendation = (threadId: string, messageId: string) => {
+    setState((prev) => ({
+      ...prev,
+      aiThreads: prev.aiThreads.map((t) =>
+        t.id === threadId
+          ? {
+              ...t,
+              messages: t.messages.map((m) =>
+                m.id === messageId && m.recommendation
+                  ? { ...m, recommendation: { ...m.recommendation, applied: true } }
+                  : m
+              ),
+            }
+          : t
+      ),
+    }));
+    showToast("AI Recommendation applied", "Simulated budget & placement optimization saved.");
+  };
+
+  const inviteTeamMember: AdPilotContextValue["inviteTeamMember"] = ({
+    name,
+    email,
+    role,
+    assignedClients,
+  }) => {
+    const initials = name
+      .split(" ")
+      .map((p) => p[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
+    const created: TeamMember = {
+      id: `tm-${Date.now()}`,
+      name,
+      initials,
+      email,
+      role,
+      assignedClients,
+      status: "Invited",
+      lastActive: "Invite sent",
+    };
+    setState((prev) => ({
+      ...prev,
+      teamMembers: [...prev.teamMembers, created],
+    }));
+    showToast("Team invite sent", `${name} invited as ${role}.`);
+  };
+
+  const markNotificationRead = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+    }));
+  };
+
+  const markAllNotificationsRead = () => {
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+    }));
+    showToast("All notifications marked as read");
+  };
+
+  return (
+    <AdPilotContext.Provider
+      value={{
+        ...state,
+        selectedAgency,
+        setSelectedAgency,
+        selectedClientId,
+        setSelectedClientId,
+        selectedAccountId,
+        setSelectedAccountId,
+        dateRange,
+        setDateRange,
+        comparePrevPeriod,
+        setComparePrevPeriod,
+        theme,
+        toggleTheme,
+        sidebarCollapsed,
+        setSidebarCollapsed,
+        mobileMenuOpen,
+        setMobileMenuOpen,
+        commandOpen,
+        setCommandOpen,
+        toasts,
+        showToast,
+        dismissToast,
+        resetDemoData,
+        filteredAccounts,
+        filteredCampaigns,
+        filteredAdSets,
+        filteredAds,
+        filteredLeads,
+        unreadNotificationsCount,
+        pendingApprovalsCount,
+        addClient,
+        syncAdAccount,
+        reconnectAdAccount,
+        disconnectAdAccount,
+        connectMetaAccount,
+        addCampaign,
+        updateCampaign,
+        toggleCampaignStatus,
+        addAdSet,
+        addAd,
+        addMediaAsset,
+        applyRecommendation,
+        dismissRecommendation,
+        refreshRecommendations,
+        toggleRuleStatus,
+        addAutomationRule,
+        updateRuleNodes,
+        approvePendingAction,
+        rejectPendingAction,
+        addLead,
+        moveLeadStage,
+        assignLead,
+        addLeadNote,
+        completeFollowUp,
+        rescheduleFollowUp,
+        addAiThread,
+        sendAiMessage,
+        applyAiThreadRecommendation,
+        inviteTeamMember,
+        markNotificationRead,
+        markAllNotificationsRead,
+      }}
+    >
+      {children}
+    </AdPilotContext.Provider>
+  );
+}
+
+export function useAdPilot() {
+  const ctx = useContext(AdPilotContext);
+  if (!ctx) throw new Error("useAdPilot must be used within AdPilotProvider");
+  return ctx;
+}

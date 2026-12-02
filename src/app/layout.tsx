@@ -1,0 +1,37 @@
+import type { Metadata } from "next";
+import { Inter } from "next/font/google";
+import "./globals.css";
+import { AdPilotProvider } from "@/context/AdPilotContext";
+import { AppShell } from "@/components/AppShell";
+import { CommandPalette } from "@/components/CommandPalette";
+import { ToastContainer } from "@/components/ToastContainer";
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "AdPilot(e) · Dream2Way Digital | Meta Ads Agency & AI Automation",
+  description:
+    "Multi-client Meta Ads management, AI performance diagnostics, workflow automation, and instant lead CRM platform.",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
+      <body className="font-sans antialiased">
+        <AdPilotProvider>
+          <AppShell>{children}</AppShell>
+          <CommandPalette />
+          <ToastContainer />
+        </AdPilotProvider>
+      </body>
+    </html>
+  );
+}

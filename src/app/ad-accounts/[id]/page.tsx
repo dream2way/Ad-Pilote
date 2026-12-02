@@ -1,0 +1,139 @@
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { ArrowLeft, RefreshCw } from "lucide-react";
+import { useAdPilot } from "@/context/AdPilotContext";
+import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
+import { KpiCard } from "@/components/ui/KpiCard";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { PaginationBar } from "@/components/ui/PaginationBar";
+import { formatINR } from "@/lib/format";
+
+export default function AdAccountDetailsPage() {
+  const params = useParams<{ id: string }>();
+  const { adAccounts, syncAdAccount } = useAdPilot();
+
+  const account = adAccounts.find((a) => a.id === params.id) ?? adAccounts[0];
+  const utilization = Math.round((account.spend30d / Math.max(account.monthlySpendCap, 1)) * 1000) / 10;
+
+  return (
+    <div className="space-y-5">
+      <PrototypeBanner />
+
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            {account.name} ({account.id})
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Meta Business Portfolio: {account.businessPortfolio} · Currency: {account.currency} ·{" "}
+            {account.timezone}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => syncAdAccount(account.id)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Sync Now</span>
+          </button>
+          <Link
+            href="/ad-accounts"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>All Accounts</span>
+          </Link>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard
+          label="Monthly Spend Cap"
+          value={formatINR(account.monthlySpendCap)}
+          subtitle={`${utilization}% utilized`}
+        />
+        <KpiCard
+          label="30-Day Spend"
+          value={formatINR(account.spend30d)}
+          valueColor="blue"
+          badge="+14.2%"
+          badgeTone="green"
+        />
+        <KpiCard
+          label="Active Campaigns"
+          value={String(account.activeCampaigns)}
+          subtitle="2 Lead Gen · 2 Sales"
+        />
+        <KpiCard
+          label="API Sync Health"
+          value="99.8%"
+          badge={account.permissionStatus}
+          badgeTone={account.permissionStatus === "Healthy" ? "green" : "amber"}
+          subtitle={`Last sync ${account.lastSync}`}
+        />
+      </div>
+
+      <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+        <div className="border-b border-slate-100 p-5 dark:border-slate-800">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+            Connected Assets &amp; Permissions
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Facebook Pages, Instagram accounts, and active pixels linked to {account.id}.
+          </p>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[600px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <th className="px-5 py-3">Asset Type</th>
+                <th className="px-3 py-3">Asset Name</th>
+                <th className="px-3 py-3">Identifier</th>
+                <th className="px-3 py-3">Role / Permission</th>
+                <th className="px-5 py-3 text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {account.assets.length > 0 ? (
+                account.assets.map((asset) => (
+                  <tr key={asset.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="px-5 py-3.5 text-slate-600 dark:text-slate-300">
+                      {asset.assetType}
+                    </td>
+                    <td className="px-3 py-3.5 font-semibold text-slate-900 dark:text-white">
+                      {asset.assetName}
+                    </td>
+                    <td className="px-3 py-3.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      {asset.identifier}
+                    </td>
+                    <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">
+                      {asset.rolePermission}
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <StatusBadge label={asset.status} />
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No active assets synced. Reconnect Meta OAuth permissions to inspect linked
+                    Pages and Pixels.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <PaginationBar total={account.assets.length} />
+      </div>
+    </div>
+  );
+}

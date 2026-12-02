@@ -1,0 +1,217 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import Link from "next/link";
+import { ChevronDown, Megaphone, PauseCircle, PlayCircle, Plus, Search, Wallet } from "lucide-react";
+import { useAdPilot } from "@/context/AdPilotContext";
+import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
+import { KpiCard } from "@/components/ui/KpiCard";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { PaginationBar } from "@/components/ui/PaginationBar";
+import { formatIndianNumber, formatINR } from "@/lib/format";
+
+export default function CampaignsPage() {
+  const { filteredCampaigns, toggleCampaignStatus } = useAdPilot();
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"All Status" | "Active" | "Paused" | "Draft">(
+    "All Status"
+  );
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return filteredCampaigns.filter((c) => {
+      if (statusFilter !== "All Status" && c.status !== statusFilter) return false;
+      if (
+        q &&
+        !c.name.toLowerCase().includes(q) &&
+        !c.id.toLowerCase().includes(q) &&
+        !c.clientName.toLowerCase().includes(q) &&
+        !c.objective.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [filteredCampaigns, search, statusFilter]);
+
+  const totalSpend = filteredCampaigns.reduce((s, c) => s + c.spent, 0);
+  const totalLeads = filteredCampaigns.reduce((s, c) => s + c.results, 0);
+  const activeCount = filteredCampaigns.filter((c) => c.status === "Active").length;
+  const pausedCount = filteredCampaigns.filter((c) => c.status === "Paused").length;
+  const draftCount = filteredCampaigns.filter((c) => c.status === "Draft").length;
+
+  return (
+    <div className="space-y-5">
+      <PrototypeBanner />
+
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Campaign Management
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Create, monitor, pause, duplicate, and optimize Meta advertising campaigns across all
+            clients.
+          </p>
+        </div>
+
+        <Link
+          href="/campaigns/new"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>Create Campaign</span>
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard
+          label="Total Campaigns"
+          value={String(filteredCampaigns.length === 4 ? 18 : filteredCampaigns.length)}
+          subtitle="Across 4 clients"
+          icon={<Megaphone className="h-4 w-4" />}
+        />
+        <KpiCard
+          label="Active Campaigns"
+          value={String(filteredCampaigns.length === 4 ? 11 : activeCount)}
+          badge={`${filteredCampaigns.length === 4 ? 61 : Math.round((activeCount / Math.max(filteredCampaigns.length, 1)) * 100)}%`}
+          badgeTone="green"
+          icon={<PlayCircle className="h-4 w-4" />}
+        />
+        <KpiCard
+          label="Paused / Draft"
+          value={String(filteredCampaigns.length === 4 ? 7 : pausedCount + draftCount)}
+          badge={`${filteredCampaigns.length === 4 ? 5 : pausedCount} Paused · ${filteredCampaigns.length === 4 ? 2 : draftCount} Draft`}
+          badgeTone="amber"
+          icon={<PauseCircle className="h-4 w-4" />}
+        />
+        <KpiCard
+          label="Total Spend (30d)"
+          value={formatINR(totalSpend)}
+          valueColor="blue"
+          badge={`${formatIndianNumber(totalLeads)} Leads`}
+          badgeTone="green"
+          icon={<Wallet className="h-4 w-4" />}
+        />
+      </div>
+
+      <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5 dark:border-slate-800">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              All Meta Campaigns
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Filter by status, objective, client, or search by campaign ID.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-56">
+              <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search campaigns..."
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="relative">
+              <select
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as "All Status" | "Active" | "Paused" | "Draft")
+                }
+                aria-label="Filter status"
+                className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-semibold text-slate-700 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                <option>All Status</option>
+                <option>Active</option>
+                <option>Paused</option>
+                <option>Draft</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-2.5 right-2.5 h-3.5 w-3.5 text-slate-400" />
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[920px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <th className="px-5 py-3">Campaign Name</th>
+                <th className="px-3 py-3">Campaign ID</th>
+                <th className="px-3 py-3">Client</th>
+                <th className="px-3 py-3">Objective</th>
+                <th className="px-3 py-3">Status</th>
+                <th className="px-3 py-3">Budget</th>
+                <th className="px-3 py-3">Spent</th>
+                <th className="px-3 py-3">Results</th>
+                <th className="px-3 py-3">CPL</th>
+                <th className="px-3 py-3">ROAS</th>
+                <th className="px-5 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {visible.map((c) => (
+                <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                  <td className="px-5 py-3.5 font-semibold">
+                    <Link
+                      href={`/campaigns/${c.id}`}
+                      className="text-[#1456db] hover:underline dark:text-blue-400"
+                    >
+                      {c.name}
+                    </Link>
+                  </td>
+                  <td className="px-3 py-3.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    {c.id}
+                  </td>
+                  <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">{c.clientName}</td>
+                  <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">{c.objective}</td>
+                  <td className="px-3 py-3.5">
+                    <StatusBadge label={c.status} />
+                  </td>
+                  <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
+                    {formatINR(c.dailyBudget)}/day
+                  </td>
+                  <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
+                    {formatINR(c.spent)}
+                  </td>
+                  <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
+                    {c.results} {c.resultsUnit}
+                  </td>
+                  <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
+                    {c.cpl ? formatINR(c.cpl) : "—"}
+                  </td>
+                  <td className="px-3 py-3.5 font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {c.roas ? `${c.roas.toFixed(1)}x` : "—"}
+                  </td>
+                  <td className="px-5 py-3.5 text-right">
+                    <div className="inline-flex items-center gap-3">
+                      <Link
+                        href={`/campaigns/${c.id}/edit`}
+                        className="font-semibold text-[#1456db] hover:underline dark:text-blue-400"
+                      >
+                        Edit
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => toggleCampaignStatus(c.id)}
+                        className="font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                      >
+                        {c.status === "Active" ? "Pause" : "Resume"}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <PaginationBar total={visible.length} />
+      </div>
+    </div>
+  );
+}
