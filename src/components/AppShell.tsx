@@ -166,6 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ["/clients/new", ["Workspace", "Add New Client"]],
       ["/clients", ["Workspace", "Clients Overview"]],
       ["/integrations/connect", ["Workspace", "Connect Meta Account"]],
+      ["/integrations/settings", ["Account", "Integration Settings"]],
       ["/integrations", ["Workspace", "Integrations Overview"]],
       ["/ad-accounts", ["Workspace", "Connected Meta Accounts"]],
       ["/campaigns/new", ["Advertising", "Create Campaign"]],

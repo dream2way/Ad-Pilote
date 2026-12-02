@@ -47,6 +47,12 @@ export interface ToastItem {
   variant?: "success" | "info" | "warning";
 }
 
+interface IntegrationSettings {
+  autoSyncInsights: boolean;
+  instantLeadWebhook: boolean;
+  webhookUrl: string;
+}
+
 interface PersistedState {
   clients: Client[];
   adAccounts: MetaAdAccount[];
@@ -64,6 +70,7 @@ interface PersistedState {
   teamMembers: TeamMember[];
   notifications: AppNotification[];
   securityLogs: SecurityLog[];
+  integrationSettings: IntegrationSettings;
 }
 
 const STORAGE_KEY = "adpilote_prototype_state_v1";
@@ -87,6 +94,11 @@ function getInitialPersistedState(): PersistedState {
     teamMembers: INITIAL_TEAM,
     notifications: INITIAL_NOTIFICATIONS,
     securityLogs: INITIAL_SECURITY_LOGS,
+    integrationSettings: {
+      autoSyncInsights: true,
+      instantLeadWebhook: true,
+      webhookUrl: "https://api.dream2way.in/webhooks/meta-leads",
+    },
   };
 }
 
@@ -196,7 +208,9 @@ interface AdPilotContextValue extends PersistedState {
     facebookPage: string;
     instagramHandle: string;
     adAccountLabel: string;
+    clientId?: string;
   }) => void;
+  updateIntegrationSettings: (patch: Partial<IntegrationSettings>) => void;
   addCampaign: (campaign: Omit<Campaign, "id" | "spent" | "results" | "cpl" | "roas" | "frequency" | "cpm" | "cpc" | "ctr" | "impressions" | "reach" | "clicks">) => Campaign;
   updateCampaign: (id: string, patch: Partial<Campaign>) => void;
   toggleCampaignStatus: (id: string) => void;
@@ -440,14 +454,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     facebookPage,
     instagramHandle,
     adAccountLabel,
+    clientId,
   }) => {
     const newId = `act_${Math.floor(100000000 + Math.random() * 899999999)}`;
+    const matchedClient =
+      state.clients.find((c) => c.id === clientId) ?? state.clients[0];
     const newAccount: MetaAdAccount = {
       id: newId,
       name: adAccountLabel.split("(")[0].trim() || "New Meta Account",
       businessPortfolio: businessPortfolio.split("(")[0].trim(),
-      clientId: "skv-mattress",
-      clientName: "SKV Mattress",
+      clientId: matchedClient.id,
+      clientName: matchedClient.name,
       currency: "INR (₹)",
       timezone: "Asia/Kolkata",
       lastSync: "Just now",
@@ -477,8 +494,38 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       adAccounts: [newAccount, ...prev.adAccounts],
+      clients: prev.clients.map((c) =>
+        c.id === matchedClient.id
+          ? { ...c, adAccountsCount: c.adAccountsCount + 1 }
+          : c
+      ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Authorized Meta Ad Account ${newAccount.name} (${newId}) for ${matchedClient.name}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
-    showToast("Meta Connection Confirmed", `${newAccount.name} linked in Prototype Mode.`);
+    showToast(
+      "Meta Connection Confirmed",
+      `${newAccount.name} linked to ${matchedClient.name} in Prototype Mode.`
+    );
+  };
+
+  const updateIntegrationSettings = (patch: Partial<IntegrationSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      integrationSettings: {
+        ...prev.integrationSettings,
+        ...patch,
+      },
+    }));
+    showToast("Integration settings saved", "Meta Marketing API preferences updated.");
   };
 
   const addCampaign: AdPilotContextValue["addCampaign"] = (input) => {
@@ -1030,6 +1077,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         reconnectAdAccount,
         disconnectAdAccount,
         connectMetaAccount,
+        updateIntegrationSettings,
         addCampaign,
         updateCampaign,
         toggleCampaignStatus,
