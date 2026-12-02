@@ -423,6 +423,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       adAccounts: prev.adAccounts.map((acc) =>
         acc.id === accountId ? { ...acc, lastSync: "Just now" } : acc
       ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Manual insights sync triggered for ${accountId}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Meta Ad Account synced", `Pulled latest metrics for ${accountId}.`);
   };
@@ -435,6 +446,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           ? { ...acc, permissionStatus: "Healthy", lastSync: "Just now" }
           : acc
       ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Re-authorized Meta OAuth permissions for ${accountId}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Meta OAuth re-authorized", `Permissions restored for ${accountId}.`);
   };
@@ -445,6 +467,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       adAccounts: prev.adAccounts.map((acc) =>
         acc.id === accountId ? { ...acc, permissionStatus: "Auth Expired" } : acc
       ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Disconnected Meta OAuth token for ${accountId}`,
+          ipAddress: "103.21.124.18",
+          severity: "Warning",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Ad Account disconnected", `OAuth token revoked for ${accountId}.`, "warning");
   };

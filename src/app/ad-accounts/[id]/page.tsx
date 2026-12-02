@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { ArrowLeft, CreditCard, Link2, Megaphone, RefreshCw, Settings2, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -13,10 +13,36 @@ import { formatINR } from "@/lib/format";
 
 export default function AdAccountDetailsPage() {
   const params = useParams<{ id: string }>();
-  const { adAccounts, syncAdAccount } = useAdPilot();
+  const { adAccounts, campaigns, syncAdAccount, reconnectAdAccount } = useAdPilot();
 
   const account = adAccounts.find((a) => a.id === params.id) ?? adAccounts[0];
-  const utilization = Math.round((account.spend30d / Math.max(account.monthlySpendCap, 1)) * 1000) / 10;
+  const utilization =
+    Math.round((account.spend30d / Math.max(account.monthlySpendCap, 1)) * 1000) / 10;
+
+  const accountCampaigns = campaigns.filter((c) => c.adAccountId === account.id);
+  const activeSubtitle =
+    account.id === "act_849201442"
+      ? "2 Lead Gen · 2 Sales"
+      : accountCampaigns.length > 0
+        ? accountCampaigns
+            .slice(0, 2)
+            .map((c) => c.objective)
+            .join(" · ")
+        : "No active campaigns";
+
+  const syncHealthPct =
+    account.permissionStatus === "Healthy"
+      ? "99.8%"
+      : account.permissionStatus === "Permission Warning"
+        ? "84.0%"
+        : "0.0%";
+
+  const syncBadgeTone =
+    account.permissionStatus === "Healthy"
+      ? "green"
+      : account.permissionStatus === "Auth Expired"
+        ? "red"
+        : "amber";
 
   return (
     <div className="space-y-5">
@@ -34,6 +60,16 @@ export default function AdAccountDetailsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {account.permissionStatus !== "Healthy" ? (
+            <button
+              type="button"
+              onClick={() => reconnectAdAccount(account.id)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              <span>Reconnect OAuth</span>
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => syncAdAccount(account.id)}
@@ -57,6 +93,7 @@ export default function AdAccountDetailsPage() {
           label="Monthly Spend Cap"
           value={formatINR(account.monthlySpendCap)}
           subtitle={`${utilization}% utilized`}
+          icon={<CreditCard className="h-4 w-4" />}
         />
         <KpiCard
           label="30-Day Spend"
@@ -64,18 +101,21 @@ export default function AdAccountDetailsPage() {
           valueColor="blue"
           badge="+14.2%"
           badgeTone="green"
+          icon={<Wallet className="h-4 w-4" />}
         />
         <KpiCard
           label="Active Campaigns"
           value={String(account.activeCampaigns)}
-          subtitle="2 Lead Gen · 2 Sales"
+          subtitle={activeSubtitle}
+          icon={<Megaphone className="h-4 w-4" />}
         />
         <KpiCard
           label="API Sync Health"
-          value="99.8%"
+          value={syncHealthPct}
           badge={account.permissionStatus}
-          badgeTone={account.permissionStatus === "Healthy" ? "green" : "amber"}
+          badgeTone={syncBadgeTone}
           subtitle={`Last sync ${account.lastSync}`}
+          icon={<Settings2 className="h-4 w-4" />}
         />
       </div>
 
@@ -97,7 +137,7 @@ export default function AdAccountDetailsPage() {
                 <th className="px-3 py-3">Asset Name</th>
                 <th className="px-3 py-3">Identifier</th>
                 <th className="px-3 py-3">Role / Permission</th>
-                <th className="px-5 py-3 text-right">Status</th>
+                <th className="px-5 py-3">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -116,7 +156,7 @@ export default function AdAccountDetailsPage() {
                     <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">
                       {asset.rolePermission}
                     </td>
-                    <td className="px-5 py-3.5 text-right">
+                    <td className="px-5 py-3.5">
                       <StatusBadge label={asset.status} />
                     </td>
                   </tr>
