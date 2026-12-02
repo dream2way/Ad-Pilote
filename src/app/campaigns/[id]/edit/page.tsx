@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Save } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
+import { formatINR } from "@/lib/format";
 import type { CampaignStatus } from "@/lib/types";
 
 export default function EditCampaignPage() {
@@ -17,7 +18,7 @@ export default function EditCampaignPage() {
 
   const [name, setName] = useState(campaign.name);
   const [status, setStatus] = useState<CampaignStatus>(campaign.status);
-  const [budget, setBudget] = useState(String(campaign.dailyBudget));
+  const [budget, setBudget] = useState(formatINR(campaign.dailyBudget));
   const [bidStrategy, setBidStrategy] = useState(campaign.bidStrategy);
 
   const handleSave = (e: React.FormEvent) => {

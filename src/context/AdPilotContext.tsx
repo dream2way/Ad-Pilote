@@ -214,6 +214,7 @@ interface AdPilotContextValue extends PersistedState {
   addCampaign: (campaign: Omit<Campaign, "id" | "spent" | "results" | "cpl" | "roas" | "frequency" | "cpm" | "cpc" | "ctr" | "impressions" | "reach" | "clicks">) => Campaign;
   updateCampaign: (id: string, patch: Partial<Campaign>) => void;
   toggleCampaignStatus: (id: string) => void;
+  duplicateCampaign: (id: string) => Campaign | null;
   addAdSet: (adSet: Omit<AdSet, "id" | "spent" | "reach" | "impressions" | "clicks" | "results" | "resultsLabel" | "cpl" | "ctr">) => AdSet;
   addAd: (ad: Omit<AdCreative, "id" | "impressions" | "clicks" | "ctr" | "spent" | "leads" | "thumbstopRate">) => AdCreative;
   addMediaAsset: (asset: Omit<MediaAsset, "id" | "uploadedAt">) => MediaAsset;
@@ -589,15 +590,28 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateCampaign = (id: string, patch: Partial<Campaign>) => {
+    const existing = state.campaigns.find((c) => c.id === id);
     setState((prev) => ({
       ...prev,
       campaigns: prev.campaigns.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Updated campaign ${patch.name ?? existing?.name ?? id} (${id})`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Campaign updated", "Changes saved in prototype workspace.");
   };
 
   const toggleCampaignStatus = (id: string) => {
     let nextStatus = "Paused";
+    const existing = state.campaigns.find((c) => c.id === id);
     setState((prev) => ({
       ...prev,
       campaigns: prev.campaigns.map((c) => {
@@ -605,8 +619,54 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         nextStatus = c.status === "Active" ? "Paused" : "Active";
         return { ...c, status: nextStatus as Campaign["status"] };
       }),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Set campaign ${existing?.name ?? id} (${id}) status to ${nextStatus}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast(`Campaign ${nextStatus}`, `Updated campaign status to ${nextStatus}.`);
+  };
+
+  const duplicateCampaign = (id: string): Campaign | null => {
+    const source = state.campaigns.find((c) => c.id === id);
+    if (!source) return null;
+    const copy: Campaign = {
+      ...source,
+      id: `cmp_${Math.floor(91000 + Math.random() * 8999)}`,
+      name: `${source.name} (Copy)`,
+      status: "Draft",
+      spent: 0,
+      results: 0,
+      cpl: 0,
+      roas: 0,
+      impressions: 0,
+      reach: 0,
+      clicks: 0,
+    };
+    setState((prev) => ({
+      ...prev,
+      campaigns: [copy, ...prev.campaigns],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Duplicated campaign ${source.name} as ${copy.id} (Draft)`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Campaign duplicated", `Created draft "${copy.name}".`);
+    return copy;
   };
 
   const addAdSet: AdPilotContextValue["addAdSet"] = (input) => {
@@ -1114,6 +1174,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         addCampaign,
         updateCampaign,
         toggleCampaignStatus,
+        duplicateCampaign,
         addAdSet,
         addAd,
         addMediaAsset,

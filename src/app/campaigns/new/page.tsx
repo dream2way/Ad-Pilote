@@ -46,7 +46,8 @@ const STEP_META = [
 
 export default function CreateCampaignWizardPage() {
   const router = useRouter();
-  const { clients, adAccounts, addCampaign, addAdSet, addAd } = useAdPilot();
+  const { clients, adAccounts, mediaAssets, addCampaign, addAdSet, addAd, showToast } =
+    useAdPilot();
   const [step, setStep] = useState(1);
 
   // Step 1
@@ -58,7 +59,7 @@ export default function CreateCampaignWizardPage() {
 
   // Step 2
   const [budgetType, setBudgetType] = useState<"Daily Budget" | "Lifetime Budget">("Daily Budget");
-  const [budgetAmount, setBudgetAmount] = useState("5000");
+  const [budgetAmount, setBudgetAmount] = useState("₹5,000");
   const [cboEnabled, setCboEnabled] = useState(true);
 
   // Step 3
@@ -72,6 +73,7 @@ export default function CreateCampaignWizardPage() {
   // Step 4
   const [fbPage, setFbPage] = useState("SKV Mattress Official");
   const [igAccount, setIgAccount] = useState("@skvmattress.in");
+  const [selectedAssetId, setSelectedAssetId] = useState(mediaAssets[0]?.id ?? "med-1");
   const [primaryText, setPrimaryText] = useState(
     "Upgrade your sleep with doctor-recommended Orthopedic Memory Foam. Book a free home trial in 30 seconds."
   );
@@ -126,6 +128,8 @@ export default function CreateCampaignWizardPage() {
       dailyBudget: numericBudget,
     });
 
+    const chosenMedia = mediaAssets.find((m) => m.id === selectedAssetId) ?? mediaAssets[0];
+
     addAd({
       name: `${campaign.name.split(" ")[0]}-Primary-Ad`,
       adSetId: adSet.id,
@@ -134,7 +138,12 @@ export default function CreateCampaignWizardPage() {
       campaignName: campaign.name,
       clientId: selectedClient.id,
       clientName: selectedClient.name,
-      format: "Reel Video",
+      format:
+        chosenMedia?.type === "Carousel"
+          ? "Carousel"
+          : chosenMedia?.type === "Image"
+            ? "Single Image"
+            : "Reel Video",
       status: status === "Active" ? "Active" : "Paused",
       facebookPage: fbPage,
       instagramHandle: igAccount,
@@ -449,6 +458,23 @@ export default function CreateCampaignWizardPage() {
 
             <div className="md:col-span-2">
               <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Creative Media Asset (Creative Library)
+              </label>
+              <select
+                value={selectedAssetId}
+                onChange={(e) => setSelectedAssetId(e.target.value)}
+                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              >
+                {mediaAssets.map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {asset.filename} ({asset.metaInfo})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Primary Text
               </label>
               <textarea
@@ -549,7 +575,13 @@ export default function CreateCampaignWizardPage() {
             {step < 5 ? (
               <button
                 type="button"
-                onClick={() => setStep((s) => Math.min(5, s + 1))}
+                onClick={() => {
+                  if (step === 1 && !campaignName.trim()) {
+                    showToast("Campaign name required", "Enter a campaign name before continuing.", "warning");
+                    return;
+                  }
+                  setStep((s) => Math.min(5, s + 1));
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#1456db] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
               >
                 <span>Continue</span>

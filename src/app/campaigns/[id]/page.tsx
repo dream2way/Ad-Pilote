@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Pause, Pencil, Play } from "lucide-react";
+import { BarChart3, Pause, Pencil, Play, TrendingDown, Users, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -18,6 +18,20 @@ export default function CampaignDetailsPage() {
   const campaign = campaigns.find((c) => c.id === params.id) ?? campaigns[0];
   const childAdSets = adSets.filter((a) => a.campaignId === campaign.id);
 
+  const resultsTitle =
+    campaign.objective === "Sales"
+      ? "Sales Generated"
+      : campaign.objective === "Conversions"
+        ? "Conversions"
+        : "Leads Generated";
+
+  const costTitle =
+    campaign.objective === "Sales"
+      ? "Cost Per Sale"
+      : campaign.objective === "Conversions"
+        ? "Cost Per Conversion"
+        : "Cost Per Lead";
+
   return (
     <div className="space-y-5">
       <PrototypeBanner />
@@ -29,7 +43,7 @@ export default function CampaignDetailsPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Client: {campaign.clientName} · ID: {campaign.id} · Objective: {campaign.objective}{" "}
-            (Instant Forms)
+            {campaign.objective === "Leads" ? "(Instant Forms)" : ""}
           </p>
         </div>
 
@@ -68,24 +82,28 @@ export default function CampaignDetailsPage() {
           valueColor="blue"
           badge="+10.2%"
           badgeTone="green"
+          icon={<Wallet className="h-4 w-4" />}
         />
         <KpiCard
-          label="Leads Generated"
+          label={resultsTitle}
           value={String(campaign.results)}
           badge="+19.4%"
           badgeTone="green"
+          icon={<Users className="h-4 w-4" />}
         />
         <KpiCard
-          label="Cost Per Lead"
-          value={formatINR(campaign.cpl)}
+          label={costTitle}
+          value={campaign.cpl ? formatINR(campaign.cpl) : "—"}
           badge="-11.0%"
           badgeTone="green"
+          icon={<TrendingDown className="h-4 w-4" />}
         />
         <KpiCard
           label="ROAS"
-          value={`${campaign.roas.toFixed(1)}x`}
+          value={campaign.roas ? `${campaign.roas.toFixed(1)}x` : "—"}
           badge="+0.6x"
           badgeTone="green"
+          icon={<BarChart3 className="h-4 w-4" />}
         />
       </div>
 
