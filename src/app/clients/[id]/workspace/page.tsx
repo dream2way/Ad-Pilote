@@ -124,7 +124,13 @@ export default function ClientWorkspaceDashboardPage() {
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {formatINR(c.cpl)}
                   </td>
-                  <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  <td
+                    className={`px-5 py-3.5 text-right font-semibold tabular-nums ${
+                      c.roas >= 4.2
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-[#1456db] dark:text-blue-400"
+                    }`}
+                  >
                     {c.roas.toFixed(1)}x
                   </td>
                 </tr>

@@ -187,6 +187,7 @@ interface AdPilotContextValue extends PersistedState {
 
   // Mutations
   addClient: (client: Omit<Client, "id" | "activeSince" | "adAccountsCount" | "totalSpend" | "totalLeads" | "blendedCpl" | "roas" | "status">) => Client;
+  updateClientNotes: (clientId: string, notes: string) => void;
   syncAdAccount: (accountId: string) => void;
   reconnectAdAccount: (accountId: string) => void;
   disconnectAdAccount: (accountId: string) => void;
@@ -392,6 +393,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     }));
     showToast("Client workspace created", `${created.name} is ready for Meta ad account mapping.`);
     return created;
+  };
+
+  const updateClientNotes = (clientId: string, notes: string) => {
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) => (c.id === clientId ? { ...c, notes } : c)),
+    }));
+    showToast("Workspace notes updated");
   };
 
   const syncAdAccount = (accountId: string) => {
@@ -1016,6 +1025,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         unreadNotificationsCount,
         pendingApprovalsCount,
         addClient,
+        updateClientNotes,
         syncAdAccount,
         reconnectAdAccount,
         disconnectAdAccount,

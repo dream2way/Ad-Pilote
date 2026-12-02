@@ -12,10 +12,12 @@ import { downloadCSV } from "@/lib/format";
 
 export default function ClientProfilePage() {
   const params = useParams<{ id: string }>();
-  const { clients, adAccounts, campaigns, showToast } = useAdPilot();
+  const { clients, adAccounts, campaigns, updateClientNotes, showToast } = useAdPilot();
 
   const client = clients.find((c) => c.id === params.id) ?? clients[0];
   const assignedAccounts = adAccounts.filter((a) => a.clientId === client.id);
+  const [editingNotes, setEditingNotes] = React.useState(false);
+  const [notesDraft, setNotesDraft] = React.useState(client.notes ?? "");
 
   const handleGenerateReport = () => {
     const clientCampaigns = campaigns.filter((c) => c.clientId === client.id);
@@ -110,6 +112,41 @@ export default function ClientProfilePage() {
               </dd>
             </div>
           </dl>
+
+          <div className="mt-4 border-t border-slate-100 pt-3.5 dark:border-slate-800">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Workspace Notes
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (editingNotes) {
+                    updateClientNotes(client.id, notesDraft);
+                    setEditingNotes(false);
+                  } else {
+                    setNotesDraft(client.notes ?? "");
+                    setEditingNotes(true);
+                  }
+                }}
+                className="text-[11px] font-semibold text-[#1456db] hover:underline dark:text-blue-400"
+              >
+                {editingNotes ? "Save" : "Edit"}
+              </button>
+            </div>
+            {editingNotes ? (
+              <textarea
+                rows={3}
+                value={notesDraft}
+                onChange={(e) => setNotesDraft(e.target.value)}
+                className="mt-2 w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-800 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            ) : (
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {client.notes || "No workspace notes added yet."}
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Right Card */}

@@ -26,6 +26,9 @@ yarn-error.log*
 # env files
 .env*
 
+# local design mockup screenshots
+/*.png
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
