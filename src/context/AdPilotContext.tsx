@@ -1027,51 +1027,129 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const approvePendingAction = (id: string) => {
     const item = state.pendingApprovals.find((a) => a.id === id);
-    if (!item) return;
-    setState((prev) => ({
-      ...prev,
-      pendingApprovals: prev.pendingApprovals.map((a) =>
-        a.id === id ? { ...a, status: "Approved" } : a
-      ),
-      executionLogs: [
-        {
-          id: `log-${Date.now()}`,
-          ruleName: item.ruleName,
-          triggerTime: "Just now",
-          targetCampaign: item.campaignName,
-          action: item.proposedAction,
-          approvalStatus: "Approved",
-          executionResult: "Success",
-          details: "Approved by Aarav Sharma",
-        },
-        ...prev.executionLogs,
-      ],
-    }));
+    if (!item || item.status !== "Pending") return;
+    setState((prev) => {
+      const hasAwaitingRow = prev.executionLogs.some(
+        (l) =>
+          l.executionResult === "Awaiting Approval" &&
+          l.ruleName === item.ruleName &&
+          l.targetCampaign === item.campaignName
+      );
+      const updatedLogs = hasAwaitingRow
+        ? prev.executionLogs.map((l) =>
+            l.executionResult === "Awaiting Approval" &&
+            l.ruleName === item.ruleName &&
+            l.targetCampaign === item.campaignName
+              ? {
+                  ...l,
+                  triggerTime: "Just now",
+                  action: item.proposedAction,
+                  approvalStatus: "Approved" as const,
+                  executionResult: "Success" as const,
+                  details: "Approved by Aarav Sharma",
+                }
+              : l
+          )
+        : [
+            {
+              id: `log-${Date.now()}`,
+              ruleName: item.ruleName,
+              triggerTime: "Just now",
+              targetCampaign: item.campaignName,
+              action: item.proposedAction,
+              approvalStatus: "Approved" as const,
+              executionResult: "Success" as const,
+              details: "Approved by Aarav Sharma",
+            },
+            ...prev.executionLogs,
+          ];
+
+      return {
+        ...prev,
+        pendingApprovals: prev.pendingApprovals.map((a) =>
+          a.id === id ? { ...a, status: "Approved" } : a
+        ),
+        campaigns: prev.campaigns.map((c) =>
+          item.id === "app-1" && c.id === "cmp_90188" ? { ...c, dailyBudget: 3825 } : c
+        ),
+        automationRules: prev.automationRules.map((r) =>
+          r.id === item.ruleId ? { ...r, executions: r.executions + 1 } : r
+        ),
+        executionLogs: updatedLogs,
+        securityLogs: [
+          {
+            id: `sec-${Date.now()}`,
+            timestamp: "Just now",
+            actor: "Aarav Sharma",
+            event: `Approved automation action "${item.proposedAction}" for ${item.campaignName}`,
+            ipAddress: "103.21.124.18",
+            severity: "Info",
+          },
+          ...prev.securityLogs,
+        ],
+      };
+    });
     showToast("Action approved", `${item.proposedAction} executed in prototype.`);
   };
 
   const rejectPendingAction = (id: string) => {
     const item = state.pendingApprovals.find((a) => a.id === id);
-    if (!item) return;
-    setState((prev) => ({
-      ...prev,
-      pendingApprovals: prev.pendingApprovals.map((a) =>
-        a.id === id ? { ...a, status: "Rejected" } : a
-      ),
-      executionLogs: [
-        {
-          id: `log-${Date.now()}`,
-          ruleName: item.ruleName,
-          triggerTime: "Just now",
-          targetCampaign: item.campaignName,
-          action: item.proposedAction,
-          approvalStatus: "Rejected",
-          executionResult: "Rejected",
-          details: "Rejected by Aarav Sharma",
-        },
-        ...prev.executionLogs,
-      ],
-    }));
+    if (!item || item.status !== "Pending") return;
+    setState((prev) => {
+      const hasAwaitingRow = prev.executionLogs.some(
+        (l) =>
+          l.executionResult === "Awaiting Approval" &&
+          l.ruleName === item.ruleName &&
+          l.targetCampaign === item.campaignName
+      );
+      const updatedLogs = hasAwaitingRow
+        ? prev.executionLogs.map((l) =>
+            l.executionResult === "Awaiting Approval" &&
+            l.ruleName === item.ruleName &&
+            l.targetCampaign === item.campaignName
+              ? {
+                  ...l,
+                  triggerTime: "Just now",
+                  action: item.proposedAction,
+                  approvalStatus: "Rejected" as const,
+                  executionResult: "Rejected" as const,
+                  details: "Rejected by Aarav Sharma",
+                }
+              : l
+          )
+        : [
+            {
+              id: `log-${Date.now()}`,
+              ruleName: item.ruleName,
+              triggerTime: "Just now",
+              targetCampaign: item.campaignName,
+              action: item.proposedAction,
+              approvalStatus: "Rejected" as const,
+              executionResult: "Rejected" as const,
+              details: "Rejected by Aarav Sharma",
+            },
+            ...prev.executionLogs,
+          ];
+
+      return {
+        ...prev,
+        pendingApprovals: prev.pendingApprovals.map((a) =>
+          a.id === id ? { ...a, status: "Rejected" } : a
+        ),
+        executionLogs: updatedLogs,
+        securityLogs: [
+          {
+            id: `sec-${Date.now()}`,
+            timestamp: "Just now",
+            actor: "Aarav Sharma",
+            event: `Rejected automation action "${item.proposedAction}" for ${item.campaignName}`,
+            ipAddress: "103.21.124.18",
+            severity: "Info",
+          },
+          ...prev.securityLogs,
+        ],
+      };
+    });
     showToast("Action rejected", item.proposedAction, "info");
   };
 

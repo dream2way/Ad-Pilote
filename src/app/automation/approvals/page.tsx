@@ -1,16 +1,40 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { History } from "lucide-react";
+import { ChevronDown, History } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
+import type { PendingApproval } from "@/lib/types";
 
 export default function PendingApprovalsPage() {
-  const { pendingApprovals, pendingApprovalsCount, approvePendingAction, rejectPendingAction } =
-    useAdPilot();
+  const {
+    pendingApprovals,
+    pendingApprovalsCount,
+    filteredCampaigns,
+    selectedClientId,
+    selectedAccountId,
+    approvePendingAction,
+    rejectPendingAction,
+  } = useAdPilot();
+
+  const [statusFilter, setStatusFilter] = useState<"All" | PendingApproval["status"]>("All");
+
+  const visibleApprovals = useMemo(() => {
+    const allowedCampaignIds = new Set(filteredCampaigns.map((c) => c.id));
+    return pendingApprovals.filter((item) => {
+      if (
+        (selectedClientId !== "all" || selectedAccountId !== "all") &&
+        (!item.campaignId || !allowedCampaignIds.has(item.campaignId))
+      ) {
+        return false;
+      }
+      if (statusFilter !== "All" && item.status !== statusFilter) return false;
+      return true;
+    });
+  }, [pendingApprovals, filteredCampaigns, selectedClientId, selectedAccountId, statusFilter]);
 
   return (
     <div className="space-y-5">
@@ -36,13 +60,30 @@ export default function PendingApprovalsPage() {
       </div>
 
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-100 p-5 dark:border-slate-800">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Approval Queue ({pendingApprovalsCount})
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Approve or reject proposed Meta Ads modifications.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5 dark:border-slate-800">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Approval Queue ({pendingApprovalsCount})
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Approve or reject proposed Meta Ads modifications.
+            </p>
+          </div>
+
+          <div className="relative">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as "All" | PendingApproval["status"])}
+              aria-label="Filter approval queue"
+              className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-semibold text-slate-700 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            >
+              <option value="All">All Decisions</option>
+              <option value="Pending">Pending Only</option>
+              <option value="Approved">Approved</option>
+              <option value="Rejected">Rejected</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute top-2.5 right-2.5 h-3.5 w-3.5 text-slate-400" />
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -58,13 +99,27 @@ export default function PendingApprovalsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {pendingApprovals.map((item) => (
+              {visibleApprovals.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                  <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                    {item.ruleName}
+                  <td className="px-5 py-3.5 font-semibold">
+                    <Link
+                      href={`/automation/builder/${item.ruleId}`}
+                      className="text-slate-900 hover:text-[#1456db] hover:underline dark:text-white dark:hover:text-blue-400"
+                    >
+                      {item.ruleName}
+                    </Link>
                   </td>
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">
-                    {item.clientName}
+                    {item.campaignId ? (
+                      <Link
+                        href={`/campaigns/${item.campaignId}`}
+                        className="hover:text-[#1456db] hover:underline dark:hover:text-blue-400"
+                      >
+                        {item.clientName}
+                      </Link>
+                    ) : (
+                      item.clientName
+                    )}
                   </td>
                   <td className="px-3 py-3.5 font-medium text-slate-800 dark:text-slate-200">
                     {item.proposedAction}
@@ -99,11 +154,18 @@ export default function PendingApprovalsPage() {
                   </td>
                 </tr>
               ))}
+              {visibleApprovals.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No automation approval items match the current filter.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>
 
-        <PaginationBar total={pendingApprovals.length} />
+        <PaginationBar total={visibleApprovals.length} />
       </div>
     </div>
   );
