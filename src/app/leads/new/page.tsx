@@ -9,12 +9,17 @@ import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 
 export default function AddNewLeadPage() {
   const router = useRouter();
-  const { clients, addLead } = useAdPilot();
+  const { clients, selectedClientId, addLead } = useAdPilot();
+
+  const defaultClientId =
+    selectedClientId !== "all" && clients.some((c) => c.id === selectedClientId)
+      ? selectedClientId
+      : clients[0]?.id ?? "skv-mattress";
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [clientId, setClientId] = useState(clients[0]?.id ?? "skv-mattress");
+  const [clientId, setClientId] = useState(defaultClientId);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();

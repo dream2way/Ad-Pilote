@@ -1161,6 +1161,8 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     campaignName,
   }) => {
     const client = state.clients.find((c) => c.id === clientId) || state.clients[0];
+    const clientCampaign = state.campaigns.find((c) => c.clientId === client.id);
+    const resolvedCampaign = campaignName || clientCampaign?.name || "Manual Agency Entry";
     const created: Lead = {
       id: `lead-${Date.now()}`,
       name,
@@ -1169,7 +1171,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       source: "Manual Entry",
       clientId: client.id,
       clientName: client.name,
-      campaignName: campaignName || "Manual Agency Entry",
+      campaignName: resolvedCampaign,
       adName: "Direct Workspace Lead",
       assignedTo: "Ananya Rao",
       status: "New",
@@ -1187,12 +1189,24 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       leads: [created, ...prev.leads],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Added lead ${created.name} for ${client.name}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Lead added", `${created.name} added to ${client.name}.`);
     return created;
   };
 
   const moveLeadStage = (leadId: string, stage: LeadStage) => {
+    const existing = state.leads.find((l) => l.id === leadId);
     setState((prev) => ({
       ...prev,
       leads: prev.leads.map((l) =>
@@ -1200,6 +1214,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           ? {
               ...l,
               status: stage,
+              followUpDate: stage === "Converted" ? "Completed" : l.followUpDate,
               activities: [
                 {
                   id: `act-${Date.now()}`,
@@ -1211,11 +1226,23 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             }
           : l
       ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Moved lead ${existing?.name ?? leadId} to stage ${stage}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast(`Moved to ${stage}`);
   };
 
   const assignLead = (leadId: string, assignee: string) => {
+    const existing = state.leads.find((l) => l.id === leadId);
     setState((prev) => ({
       ...prev,
       leads: prev.leads.map((l) =>
@@ -1234,6 +1261,20 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             }
           : l
       ),
+      followUps: prev.followUps.map((f) =>
+        f.leadId === leadId ? { ...f, owner: assignee } : f
+      ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Assigned lead ${existing?.name ?? leadId} to ${assignee}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Lead assigned", `Assigned to ${assignee}.`);
   };
@@ -1262,16 +1303,36 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   };
 
   const completeFollowUp = (followUpId: string) => {
+    const existing = state.followUps.find((f) => f.id === followUpId);
     setState((prev) => ({
       ...prev,
       followUps: prev.followUps.map((f) =>
         f.id === followUpId ? { ...f, priority: "Completed" } : f
       ),
+      leads: existing
+        ? prev.leads.map((l) =>
+            l.id === existing.leadId
+              ? {
+                  ...l,
+                  followUpDate: "Completed",
+                  activities: [
+                    {
+                      id: `act-${Date.now()}`,
+                      timestamp: "Just now",
+                      text: `Follow-up (${existing.channel}) marked completed.`,
+                    },
+                    ...l.activities,
+                  ],
+                }
+              : l
+          )
+        : prev.leads,
     }));
     showToast("Follow-up marked complete");
   };
 
   const rescheduleFollowUp = (followUpId: string, newDate: string) => {
+    const existing = state.followUps.find((f) => f.id === followUpId);
     setState((prev) => ({
       ...prev,
       followUps: prev.followUps.map((f) =>
@@ -1279,6 +1340,24 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           ? { ...f, followUpDate: newDate, priority: "Scheduled" }
           : f
       ),
+      leads: existing
+        ? prev.leads.map((l) =>
+            l.id === existing.leadId
+              ? {
+                  ...l,
+                  followUpDate: newDate,
+                  activities: [
+                    {
+                      id: `act-${Date.now()}`,
+                      timestamp: "Just now",
+                      text: `Follow-up rescheduled to ${newDate}.`,
+                    },
+                    ...l.activities,
+                  ],
+                }
+              : l
+          )
+        : prev.leads,
     }));
     showToast("Follow-up rescheduled", newDate);
   };

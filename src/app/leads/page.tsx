@@ -9,10 +9,29 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { LeadsSubNav } from "@/components/LeadsSubNav";
+import { formatIndianNumber } from "@/lib/format";
 
 export default function LeadsOverviewPage() {
-  const { filteredLeads } = useAdPilot();
+  const { filteredLeads, clients, selectedClientId } = useAdPilot();
   const recentLeads = filteredLeads.slice(0, 3);
+
+  const selectedClient =
+    selectedClientId !== "all" ? clients.find((c) => c.id === selectedClientId) : undefined;
+
+  const newCount = filteredLeads.filter((l) => l.status === "New").length;
+  const qualifiedCount = filteredLeads.filter((l) => l.status === "Qualified").length;
+  const convertedCount = filteredLeads.filter((l) => l.status === "Converted").length;
+
+  const isDefaultPortfolio = selectedClientId === "all";
+  const totalLeadsDisplay = isDefaultPortfolio
+    ? 1482 + (filteredLeads.length - 7)
+    : Math.max(selectedClient?.totalLeads ?? 0, filteredLeads.length);
+  const newDisplay = isDefaultPortfolio ? 164 + (newCount - 2) : newCount;
+  const qualifiedDisplay = isDefaultPortfolio ? 412 + (qualifiedCount - 1) : qualifiedCount;
+  const convertedDisplay = isDefaultPortfolio ? 248 + (convertedCount - 1) : convertedCount;
+
+  const qualifiedRate = `${((qualifiedDisplay / Math.max(totalLeadsDisplay, 1)) * 100).toFixed(1)}% rate`;
+  const closeRate = `${((convertedDisplay / Math.max(totalLeadsDisplay, 1)) * 100).toFixed(1)}% close`;
 
   return (
     <div className="space-y-5">
@@ -51,7 +70,7 @@ export default function LeadsOverviewPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Total Leads"
-          value="1,482"
+          value={formatIndianNumber(totalLeadsDisplay)}
           valueColor="blue"
           badge="+18.6%"
           badgeTone="green"
@@ -59,21 +78,22 @@ export default function LeadsOverviewPage() {
         />
         <KpiCard
           label="New / Uncontacted"
-          value="164"
+          value={formatIndianNumber(newDisplay)}
           badge="Avg 18m wait"
           badgeTone="amber"
+          icon={<UserPlus className="h-4 w-4" />}
         />
         <KpiCard
           label="Qualified Leads"
-          value="412"
-          badge="27.8% rate"
+          value={formatIndianNumber(qualifiedDisplay)}
+          badge={qualifiedRate}
           badgeTone="green"
           icon={<CheckCircle2 className="h-4 w-4" />}
         />
         <KpiCard
           label="Converted"
-          value="248"
-          badge="16.7% close"
+          value={formatIndianNumber(convertedDisplay)}
+          badge={closeRate}
           badgeTone="green"
           icon={<Coins className="h-4 w-4" />}
         />
@@ -138,6 +158,13 @@ export default function LeadsOverviewPage() {
                   </td>
                 </tr>
               ))}
+              {recentLeads.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No leads recorded for the selected client.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>

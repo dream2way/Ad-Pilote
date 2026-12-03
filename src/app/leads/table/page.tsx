@@ -2,30 +2,37 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Columns3, Download, Search } from "lucide-react";
+import { ChevronDown, Columns3, Download, Search } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { LeadsSubNav } from "@/components/LeadsSubNav";
 import { downloadCSV } from "@/lib/format";
+import type { LeadStage } from "@/lib/types";
 
 export default function LeadManagementTablePage() {
   const { filteredLeads, showToast } = useAdPilot();
   const [search, setSearch] = useState("");
+  const [stageFilter, setStageFilter] = useState<"All Stages" | LeadStage>("All Stages");
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return filteredLeads;
-    return filteredLeads.filter(
-      (l) =>
-        l.name.toLowerCase().includes(q) ||
-        l.phone.includes(q) ||
-        l.email.toLowerCase().includes(q) ||
-        l.clientName.toLowerCase().includes(q) ||
-        l.campaignName.toLowerCase().includes(q)
-    );
-  }, [filteredLeads, search]);
+    return filteredLeads.filter((l) => {
+      if (stageFilter !== "All Stages" && l.status !== stageFilter) return false;
+      if (
+        q &&
+        !l.name.toLowerCase().includes(q) &&
+        !l.phone.includes(q) &&
+        !l.email.toLowerCase().includes(q) &&
+        !l.clientName.toLowerCase().includes(q) &&
+        !l.campaignName.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [filteredLeads, search, stageFilter]);
 
   const handleExport = () => {
     downloadCSV(
@@ -90,14 +97,34 @@ export default function LeadManagementTablePage() {
               Full lead directory with source attribution.
             </p>
           </div>
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search leads, phone, campaign..."
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-56 sm:w-64">
+              <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search leads, phone, campaign..."
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="relative">
+              <select
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value as "All Stages" | LeadStage)}
+                aria-label="Filter by lead stage"
+                className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-semibold text-slate-700 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                <option value="All Stages">All Stages</option>
+                <option value="New">New</option>
+                <option value="Contacted">Contacted</option>
+                <option value="Interested">Interested</option>
+                <option value="Qualified">Qualified</option>
+                <option value="Converted">Converted</option>
+                <option value="Lost">Lost</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-2.5 right-2.5 h-3.5 w-3.5 text-slate-400" />
+            </div>
           </div>
         </div>
 
@@ -154,6 +181,13 @@ export default function LeadManagementTablePage() {
                   </td>
                 </tr>
               ))}
+              {visible.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No leads match your current search or stage filter.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>

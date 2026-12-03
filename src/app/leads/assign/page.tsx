@@ -66,8 +66,13 @@ export default function LeadAssignmentPage() {
                 const chosen = selections[lead.id] ?? lead.assignedTo;
                 return (
                   <tr key={lead.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                      {lead.name}
+                    <td className="px-5 py-3.5 font-semibold">
+                      <Link
+                        href={`/leads/${lead.id}`}
+                        className="text-[#1456db] hover:underline dark:text-blue-400"
+                      >
+                        {lead.name}
+                      </Link>
                     </td>
                     <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">
                       {lead.clientName}
@@ -105,6 +110,13 @@ export default function LeadAssignmentPage() {
                   </tr>
                 );
               })}
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No leads to assign for the selected client.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>

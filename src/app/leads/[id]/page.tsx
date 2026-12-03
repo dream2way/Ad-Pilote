@@ -7,6 +7,7 @@ import { CheckCircle2, User } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { cn } from "@/lib/format";
 
 export default function LeadDetailsPage() {
   const params = useParams<{ id: string }>();
@@ -44,7 +45,10 @@ export default function LeadDetailsPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setAssignOpen((v) => !v)}
+            onClick={() => {
+              setAssignee(lead.assignedTo);
+              setAssignOpen((v) => !v);
+            }}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <User className="h-3.5 w-3.5" />
@@ -52,11 +56,17 @@ export default function LeadDetailsPage() {
           </button>
           <button
             type="button"
+            disabled={lead.status === "Converted"}
             onClick={() => moveLeadStage(lead.id, "Converted")}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold text-white transition",
+              lead.status === "Converted"
+                ? "bg-emerald-600"
+                : "bg-[#1456db] hover:bg-[#1148b8]"
+            )}
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>Mark Converted</span>
+            <span>{lead.status === "Converted" ? "Converted" : "Mark Converted"}</span>
           </button>
         </div>
       </div>
@@ -74,6 +84,7 @@ export default function LeadDetailsPage() {
             <option>Ananya Rao</option>
             <option>Rohan Verma</option>
             <option>Priya Nair</option>
+            <option>Kabir Mehta</option>
           </select>
           <button
             type="button"

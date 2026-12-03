@@ -110,6 +110,11 @@ export default function LeadKanbanBoardPage() {
                       </div>
                     </div>
                   ))}
+                  {stageLeads.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-[11px] text-slate-400 dark:border-slate-800">
+                      Drop lead here
+                    </div>
+                  ) : null}
                 </div>
               </div>
             );
