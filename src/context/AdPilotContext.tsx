@@ -941,13 +941,27 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleRuleStatus = (id: string) => {
+    const existing = state.automationRules.find((r) => r.id === id);
+    const nextStatus: AutomationRule["status"] =
+      existing?.status === "Active" ? "Paused" : "Active";
     setState((prev) => ({
       ...prev,
       automationRules: prev.automationRules.map((r) =>
-        r.id === id ? { ...r, status: r.status === "Active" ? "Paused" : "Active" } : r
+        r.id === id ? { ...r, status: nextStatus } : r
       ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Set automation rule ${existing?.name ?? id} status to ${nextStatus}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
-    showToast("Automation rule updated");
+    showToast(`Automation rule ${nextStatus}`, `${existing?.name ?? id} is now ${nextStatus}.`);
   };
 
   const addAutomationRule: AdPilotContextValue["addAutomationRule"] = (input) => {
@@ -973,17 +987,40 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       automationRules: [created, ...prev.automationRules],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Created automation workflow ${created.name} (${created.safetyMode})`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Automation workflow created", created.name);
     return created;
   };
 
   const updateRuleNodes = (id: string, nodes: WorkflowNode[], enable = true) => {
+    const existing = state.automationRules.find((r) => r.id === id);
     setState((prev) => ({
       ...prev,
       automationRules: prev.automationRules.map((r) =>
         r.id === id ? { ...r, nodes, status: enable ? "Active" : r.status } : r
       ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Saved & enabled workflow nodes for ${existing?.name ?? id}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Workflow saved & enabled", "Automation rule pipeline updated.");
   };

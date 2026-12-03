@@ -9,24 +9,52 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 
 export default function AutomationOverviewPage() {
-  const { pendingApprovalsCount } = useAdPilot();
+  const { automationRules, executionLogs, pendingApprovalsCount } = useAdPilot();
+
+  const extraRules = automationRules.length - 3;
+  const activeSampleCount = automationRules.filter((r) => r.status === "Active").length;
+  const activeDelta = activeSampleCount - 2; // 2 of 3 initial sample rules are Active
+
+  const totalRulesDisplay = 16 + extraRules;
+  const activeRulesDisplay = 12 + activeDelta;
+  const activePct = Math.round((activeRulesDisplay / Math.max(totalRulesDisplay, 1)) * 100);
+
+  const extraSuccessfulExecutions = executionLogs
+    .slice(0, Math.max(0, executionLogs.length - 3))
+    .filter((l) => l.executionResult === "Success").length;
+  const successfulExecutionsDisplay = 148 + extraSuccessfulExecutions;
+  const successRateDisplay =
+    executionLogs.length === 3
+      ? "98.0%"
+      : `${(
+          (successfulExecutionsDisplay /
+            Math.max(151 + (executionLogs.length - 3), 1)) *
+          100
+        ).toFixed(1)}%`;
+
+  const observeDelta =
+    automationRules.filter((r) => r.safetyMode === "Observe" && r.status === "Active").length - 0;
+  const recommendDelta =
+    automationRules.filter((r) => r.safetyMode === "Recommend" && r.status === "Active").length - 1;
+  const executeDelta =
+    automationRules.filter((r) => r.safetyMode === "Execute" && r.status === "Active").length - 1;
 
   const safetyModes = [
     {
-      mode: "Observe",
-      activeRules: 4,
+      mode: "Observe" as const,
+      activeRules: 4 + observeDelta,
       behavior: "Monitors metrics and sends Slack/Email alerts only",
       guardrail: "Read-only",
     },
     {
-      mode: "Recommend",
-      activeRules: 5,
+      mode: "Recommend" as const,
+      activeRules: 5 + recommendDelta,
       behavior: "Generates AI analysis and requests human approval before Meta changes",
       guardrail: "Approval Required",
     },
     {
-      mode: "Execute",
-      activeRules: 3,
+      mode: "Execute" as const,
+      activeRules: 3 + executeDelta,
       behavior: "Automatically pauses or adjusts budgets within ±15% daily cap",
       guardrail: "Max ₹10,000/day shift",
     },
@@ -67,29 +95,29 @@ export default function AutomationOverviewPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Total Automation Rules"
-          value="16"
+          value={String(totalRulesDisplay)}
           icon={<Workflow className="h-4 w-4" />}
         />
         <KpiCard
           label="Active Rules"
-          value="12"
-          badge="75%"
+          value={String(activeRulesDisplay)}
+          badge={`${activePct}%`}
           badgeTone="green"
           icon={<PlayCircle className="h-4 w-4" />}
         />
         <KpiCard
           label="Successful Executions"
-          value="148"
+          value={String(successfulExecutionsDisplay)}
           valueColor="blue"
-          badge="98.0%"
+          badge={successRateDisplay}
           badgeTone="green"
           icon={<CheckCircle2 className="h-4 w-4" />}
         />
         <KpiCard
           label="Pending Approvals"
           value={String(pendingApprovalsCount)}
-          badge="Action needed"
-          badgeTone="amber"
+          badge={pendingApprovalsCount > 0 ? "Action needed" : "All clear"}
+          badgeTone={pendingApprovalsCount > 0 ? "amber" : "green"}
           icon={<ClipboardCheck className="h-4 w-4" />}
         />
       </div>
@@ -118,8 +146,13 @@ export default function AutomationOverviewPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {safetyModes.map((row) => (
                 <tr key={row.mode} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                  <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                    {row.mode}
+                  <td className="px-5 py-3.5 font-semibold">
+                    <Link
+                      href={`/automation?mode=${row.mode}`}
+                      className="text-slate-900 hover:text-[#1456db] hover:underline dark:text-white dark:hover:text-blue-400"
+                    >
+                      {row.mode}
+                    </Link>
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {row.activeRules}

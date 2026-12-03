@@ -8,9 +8,16 @@ import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import type { SafetyMode } from "@/lib/types";
 
+const TRIGGER_METRIC_MAP: Record<string, string> = {
+  "Cost Per Lead exceeds threshold": "CPL >",
+  "ROAS exceeds target for 3 days": "ROAS >",
+  "CTR drops below benchmark": "CTR <",
+  "Daily Spend pacing > 115%": "Spend >",
+};
+
 export default function CreateAutomationWorkflowPage() {
   const router = useRouter();
-  const { addAutomationRule } = useAdPilot();
+  const { addAutomationRule, clients, selectedClientId } = useAdPilot();
 
   const [ruleName, setRuleName] = useState("Weekend CPL Protection");
   const [safetyModeLabel, setSafetyModeLabel] = useState("Recommend (Require Approval)");
@@ -25,10 +32,15 @@ export default function CreateAutomationWorkflowPage() {
 
   const handleContinue = (e: React.FormEvent) => {
     e.preventDefault();
+    const prefix = TRIGGER_METRIC_MAP[triggerEvent] ?? "CPL >";
+    const activeClient =
+      selectedClientId !== "all"
+        ? clients.find((c) => c.id === selectedClientId)?.name
+        : undefined;
     const created = addAutomationRule({
       name: ruleName.trim() || "Untitled Automation Rule",
-      clientScope: "All Clients",
-      trigger: `${triggerEvent.split(" ")[0]} > ${thresholdValue}`,
+      clientScope: activeClient ?? "All Clients",
+      trigger: `${prefix} ${thresholdValue.trim() || "₹380"}`,
       safetyMode: mappedSafety,
     });
     router.push(`/automation/builder/${created.id}`);

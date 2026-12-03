@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { ArrowRight, Play, Save } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { cn } from "@/lib/format";
-import type { WorkflowNode } from "@/lib/types";
+import type { AutomationRule, WorkflowNode } from "@/lib/types";
 
 const NODE_STYLES: Record<
   WorkflowNode["kind"],
@@ -39,28 +39,42 @@ const NODE_STYLES: Record<
   },
 };
 
-export default function WorkflowBuilderPage() {
-  const params = useParams<{ id?: string }>();
-  const { automationRules, updateRuleNodes, showToast } = useAdPilot();
-
-  const rule =
-    automationRules.find((r) => r.id === params?.id) ?? automationRules[0];
-
+function WorkflowBuilderEditor({
+  rule,
+  onSave,
+  showToast,
+}: {
+  rule: AutomationRule;
+  onSave: (nodes: WorkflowNode[]) => void;
+  showToast: (title: string, description?: string) => void;
+}) {
   const [nodes, setNodes] = useState<WorkflowNode[]>(rule.nodes);
   const [selectedStep, setSelectedStep] = useState<number>(1);
   const [activeTestStep, setActiveTestStep] = useState<number | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, []);
 
   const selectedNode = nodes.find((n) => n.step === selectedStep) ?? nodes[0];
 
   const handleTest = () => {
+    if (activeTestStep !== null) return;
     setActiveTestStep(1);
     let current = 1;
-    const timer = setInterval(() => {
+    timerRef.current = setInterval(() => {
       current += 1;
       if (current > nodes.length) {
-        clearInterval(timer);
+        if (timerRef.current) clearInterval(timerRef.current);
+        timerRef.current = null;
         setActiveTestStep(null);
-        showToast("Workflow test passed", "All 5 automation nodes evaluated in Prototype Mode.");
+        showToast(
+          "Workflow test passed",
+          `All ${nodes.length} automation nodes evaluated in Prototype Mode.`
+        );
       } else {
         setActiveTestStep(current);
       }
@@ -84,15 +98,16 @@ export default function WorkflowBuilderPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
+            disabled={activeTestStep !== null}
             onClick={handleTest}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <Play className="h-3.5 w-3.5" />
             <span>{activeTestStep ? `Testing Step ${activeTestStep}...` : "Test Workflow"}</span>
           </button>
           <button
             type="button"
-            onClick={() => updateRuleNodes(rule.id, nodes, true)}
+            onClick={() => onSave(nodes)}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
           >
             <Save className="h-3.5 w-3.5" />
@@ -122,7 +137,12 @@ export default function WorkflowBuilderPage() {
                     isTesting && "scale-[1.03] ring-4 ring-blue-400/50"
                   )}
                 >
-                  <div className={cn("text-[10.5px] font-bold tracking-wider uppercase", style.labelColor)}>
+                  <div
+                    className={cn(
+                      "text-[10.5px] font-bold tracking-wider uppercase",
+                      style.labelColor
+                    )}
+                  >
                     {node.step}. {node.kind}
                   </div>
                   <div className="mt-1.5 text-xs font-bold text-slate-900 dark:text-white">
@@ -185,5 +205,21 @@ export default function WorkflowBuilderPage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+export default function WorkflowBuilderPage() {
+  const params = useParams<{ id?: string }>();
+  const { automationRules, updateRuleNodes, showToast } = useAdPilot();
+
+  const rule = automationRules.find((r) => r.id === params?.id) ?? automationRules[0];
+
+  return (
+    <WorkflowBuilderEditor
+      key={rule.id}
+      rule={rule}
+      onSave={(nodes) => updateRuleNodes(rule.id, nodes, true)}
+      showToast={showToast}
+    />
   );
 }
