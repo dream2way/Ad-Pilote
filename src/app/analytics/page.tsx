@@ -1,64 +1,99 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, BarChart3, Download, Eye, MousePointerClick, Wallet } from "lucide-react";
+import { BarChart3, Eye, MousePointerClick, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
-import { TrendChart } from "@/components/ui/TrendChart";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { PERFORMANCE_TREND_30D } from "@/lib/seed-data";
+import { AnalyticsHeader } from "@/components/AnalyticsHeader";
+import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
 
-export default function AnalyticsOverviewPage() {
-  const { showToast } = useAdPilot();
-  const [compareMode, setCompareMode] = useState(false);
+const BASE_ACCOUNT_ROWS = [
+  {
+    accountId: "act_849201442",
+    account: "SKV Primary",
+    clientId: "skv-mattress",
+    client: "SKV Mattress",
+    spend: 185400,
+    impressions: 498200,
+    clicks: 15420,
+    ctr: "3.09%",
+    leads: 642,
+    cpl: 289,
+    roas: "4.6x",
+    roasColor: "text-emerald-600 dark:text-emerald-400",
+  },
+  {
+    accountId: "act_391048219",
+    account: "ABC Retail",
+    clientId: "abc-electronics",
+    client: "ABC Electronics",
+    spend: 116300,
+    impressions: 318400,
+    clicks: 6420,
+    ctr: "2.02%",
+    leads: 282,
+    cpl: 412,
+    roas: "2.4x",
+    roasColor: "text-amber-600 dark:text-amber-400",
+  },
+  {
+    accountId: "act_552019384",
+    account: "XYZ Studio",
+    clientId: "xyz-fitness",
+    client: "XYZ Fitness",
+    spend: 98400,
+    impressions: 284200,
+    clicks: 8110,
+    ctr: "2.85%",
+    leads: 316,
+    cpl: 311,
+    roas: "3.7x",
+    roasColor: "text-[#1456db] dark:text-blue-400",
+  },
+];
 
-  const accountRows = [
-    {
-      account: "SKV Primary",
-      client: "SKV Mattress",
-      spend: 185400,
-      impressions: 498200,
-      clicks: 15420,
-      ctr: "3.09%",
-      leads: 642,
-      cpl: 289,
-      roas: "4.6x",
-      roasColor: "text-emerald-600 dark:text-emerald-400",
-    },
-    {
-      account: "ABC Retail",
-      client: "ABC Electronics",
-      spend: 116300,
-      impressions: 318400,
-      clicks: 6420,
-      ctr: "2.02%",
-      leads: 282,
-      cpl: 412,
-      roas: "2.4x",
-      roasColor: "text-amber-600 dark:text-amber-400",
-    },
-    {
-      account: "XYZ Studio",
-      client: "XYZ Fitness",
-      spend: 98400,
-      impressions: 284200,
-      clicks: 8110,
-      ctr: "2.85%",
-      leads: 316,
-      cpl: 311,
-      roas: "3.7x",
-      roasColor: "text-[#1456db] dark:text-blue-400",
-    },
-  ];
+export default function AnalyticsOverviewPage() {
+  const { selectedClientId, selectedAccountId, showToast } = useAdPilot();
+
+  const visibleRows = useMemo(() => {
+    return BASE_ACCOUNT_ROWS.filter((r) => {
+      if (selectedClientId !== "all" && r.clientId !== selectedClientId) return false;
+      if (selectedAccountId !== "all" && r.accountId !== selectedAccountId) return false;
+      return true;
+    });
+  }, [selectedClientId, selectedAccountId]);
+
+  const isDefault = selectedClientId === "all" && selectedAccountId === "all";
+  const totalSpend = isDefault
+    ? 485200
+    : visibleRows.reduce((sum, r) => sum + r.spend, 0);
+  const totalImpressions = isDefault
+    ? 1248900
+    : visibleRows.reduce((sum, r) => sum + r.impressions, 0);
+  const totalClicks = visibleRows.reduce((sum, r) => sum + r.clicks, 0);
+  const blendedCtr = isDefault
+    ? "2.77%"
+    : totalImpressions > 0
+      ? `${((totalClicks / totalImpressions) * 100).toFixed(2)}%`
+      : "0.00%";
+  const blendedRoas = isDefault
+    ? "4.2x"
+    : visibleRows.length > 0
+      ? `${(
+          visibleRows.reduce((sum, r) => sum + Number.parseFloat(r.roas), 0) /
+          visibleRows.length
+        ).toFixed(1)}x`
+      : "0.0x";
 
   const handleExport = () => {
     downloadCSV(
       "adpilote-analytics-overview.csv",
       ["Ad Account", "Client", "Spend", "Impressions", "Clicks", "CTR", "Leads", "CPL", "ROAS"],
-      accountRows.map((r) => [
+      visibleRows.map((r) => [
         r.account,
         r.client,
         r.spend,
@@ -77,65 +112,17 @@ export default function AnalyticsOverviewPage() {
     <div className="space-y-5">
       <PrototypeBanner />
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Analytics Overview
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Cross-account Meta performance trends across spend, impressions, leads, and ROAS.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setCompareMode((v) => !v);
-              showToast(compareMode ? "Comparison disabled" : "Comparing vs previous 30 days");
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-            <span>Compare Period</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExport}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Export CSV</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Sub-view Switcher */}
-      <div className="inline-flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
-        <Link
-          href="/analytics"
-          className="rounded-lg bg-[#eef4ff] px-3 py-1.5 text-xs font-semibold text-[#1456db] dark:bg-blue-950/60 dark:text-blue-400"
-        >
-          Account Overview
-        </Link>
-        <Link
-          href="/analytics/campaigns"
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          Campaign Analytics
-        </Link>
-        <Link
-          href="/analytics/ad-sets"
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          Ad Set Analytics
-        </Link>
-      </div>
+      <AnalyticsHeader
+        title="Analytics Overview"
+        subtitle="Cross-account Meta performance trends across spend, impressions, leads, and ROAS."
+        activeTab="overview"
+        onExportCsv={handleExport}
+      />
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Total Spend"
-          value="₹4,85,200"
+          value={formatINR(totalSpend)}
           valueColor="blue"
           badge="+12.4%"
           badgeTone="green"
@@ -143,55 +130,42 @@ export default function AnalyticsOverviewPage() {
         />
         <KpiCard
           label="Impressions"
-          value="12,48,900"
+          value={formatIndianNumber(totalImpressions)}
           badge="+9.8%"
           badgeTone="green"
           icon={<Eye className="h-4 w-4" />}
         />
         <KpiCard
           label="Blended CTR"
-          value="2.77%"
+          value={blendedCtr}
           badge="+0.11%"
           badgeTone="green"
           icon={<MousePointerClick className="h-4 w-4" />}
         />
         <KpiCard
           label="Blended ROAS"
-          value="4.2x"
+          value={blendedRoas}
           badge="+0.4x"
           badgeTone="green"
           icon={<BarChart3 className="h-4 w-4" />}
         />
       </div>
 
-      <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Analytics Overview Trend (Sample)
-          </h2>
-          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#1456db] dark:bg-blue-950/60 dark:text-blue-400">
-            {compareMode ? "30-Day vs Prev." : "30-Day Window"}
-          </span>
-        </div>
-
-        <TrendChart
-          data={PERFORMANCE_TREND_30D}
-          showAxes={false}
-          height={180}
-          primary={{
-            label: "Ad Spend (₹)",
-            color: "#0f4c81",
-            getValue: (d) => d.spend,
-            formatValue: (v) => formatINR(v),
-          }}
-          secondary={{
-            label: "Leads",
-            color: "#0ea5e9",
-            getValue: (d) => d.leads,
-            formatValue: (v) => `${v} leads`,
-          }}
-        />
-      </div>
+      <AnalyticsTrendCard
+        title="Analytics Overview Trend (Sample)"
+        primary={{
+          label: "Ad Spend (₹)",
+          color: "#0f4c81",
+          getValue: (d) => d.spend,
+          formatValue: (v) => formatINR(v),
+        }}
+        secondary={{
+          label: "Leads",
+          color: "#0ea5e9",
+          getValue: (d) => d.leads,
+          formatValue: (v) => `${v} leads`,
+        }}
+      />
 
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="border-b border-slate-100 p-5 dark:border-slate-800">
@@ -219,10 +193,15 @@ export default function AnalyticsOverviewPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {accountRows.map((row) => (
+              {visibleRows.map((row) => (
                 <tr key={row.account} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                    {row.account}
+                    <Link
+                      href={`/ad-accounts/${row.accountId}`}
+                      className="hover:text-[#1456db] hover:underline dark:hover:text-blue-400"
+                    >
+                      {row.account}
+                    </Link>
                   </td>
                   <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">{row.client}</td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
@@ -248,10 +227,17 @@ export default function AnalyticsOverviewPage() {
                   </td>
                 </tr>
               ))}
+              {visibleRows.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No account metrics match the active topbar filter.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>
-        <PaginationBar total={accountRows.length} />
+        <PaginationBar total={visibleRows.length} />
       </div>
     </div>
   );

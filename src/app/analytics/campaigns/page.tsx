@@ -2,115 +2,111 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowLeftRight, Download } from "lucide-react";
+import { BarChart3, Megaphone, MousePointerClick, TrendingDown } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
-import { TrendChart } from "@/components/ui/TrendChart";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { PERFORMANCE_TREND_30D } from "@/lib/seed-data";
+import { AnalyticsHeader } from "@/components/AnalyticsHeader";
+import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatINR } from "@/lib/format";
 
 export default function CampaignAnalyticsPage() {
-  const { campaigns, showToast } = useAdPilot();
-  const rows = campaigns.slice(0, 2);
+  const { filteredCampaigns, selectedClientId, selectedAccountId, showToast } = useAdPilot();
+  const rows = filteredCampaigns.slice(0, 2);
+
+  const isDefault = selectedClientId === "all" && selectedAccountId === "all";
+  const activeCount = isDefault
+    ? 11
+    : filteredCampaigns.filter((c) => c.status === "Active").length;
+  const avgCpm = isDefault
+    ? "₹388.50"
+    : rows.length > 0
+      ? formatINR(rows.reduce((sum, c) => sum + c.cpm, 0) / rows.length, 2)
+      : "₹0.00";
+  const avgCpc = isDefault
+    ? "₹14.01"
+    : rows.length > 0
+      ? formatINR(rows.reduce((sum, c) => sum + c.cpc, 0) / rows.length, 2)
+      : "₹0.00";
+  const topRoas = isDefault
+    ? "4.6x"
+    : rows.length > 0
+      ? `${Math.max(...rows.map((c) => c.roas)).toFixed(1)}x`
+      : "0.0x";
+
+  const handleExport = () => {
+    downloadCSV(
+      "adpilote-campaign-analytics.csv",
+      ["Campaign", "Objective", "Spend", "Frequency", "CPM", "CPC", "CTR", "ROAS"],
+      rows.map((c) => [
+        c.name,
+        c.objective,
+        c.spent,
+        c.frequency,
+        c.cpm,
+        c.cpc,
+        `${c.ctr}%`,
+        `${c.roas}x`,
+      ])
+    );
+    showToast("CSV exported", "Downloaded adpilote-campaign-analytics.csv");
+  };
 
   return (
     <div className="space-y-5">
       <PrototypeBanner />
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Campaign Analytics
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Compare campaign efficiency, frequency, CPM, and return on ad spend.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => showToast("Period comparison enabled")}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-            <span>Compare Period</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              downloadCSV(
-                "adpilote-campaign-analytics.csv",
-                ["Campaign", "Objective", "Spend", "Frequency", "CPM", "CPC", "CTR", "ROAS"],
-                rows.map((c) => [c.name, c.objective, c.spent, c.frequency, c.cpm, c.cpc, `${c.ctr}%`, `${c.roas}x`])
-              );
-              showToast("CSV exported", "Downloaded adpilote-campaign-analytics.csv");
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Export CSV</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="inline-flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
-        <Link
-          href="/analytics"
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          Account Overview
-        </Link>
-        <Link
-          href="/analytics/campaigns"
-          className="rounded-lg bg-[#eef4ff] px-3 py-1.5 text-xs font-semibold text-[#1456db] dark:bg-blue-950/60 dark:text-blue-400"
-        >
-          Campaign Analytics
-        </Link>
-        <Link
-          href="/analytics/ad-sets"
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          Ad Set Analytics
-        </Link>
-      </div>
+      <AnalyticsHeader
+        title="Campaign Analytics"
+        subtitle="Compare campaign efficiency, frequency, CPM, and return on ad spend."
+        activeTab="campaigns"
+        onExportCsv={handleExport}
+      />
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Active Campaigns" value="11" />
-        <KpiCard label="Avg. CPM" value="₹388.50" badge="-3.2%" badgeTone="green" />
-        <KpiCard label="Avg. CPC" value="₹14.01" badge="+2.1%" badgeTone="amber" />
-        <KpiCard label="Top ROAS" value="4.6x" valueColor="blue" />
-      </div>
-
-      <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Campaign Analytics Trend (Sample)
-          </h2>
-          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#1456db] dark:bg-blue-950/60 dark:text-blue-400">
-            30-Day Window
-          </span>
-        </div>
-        <TrendChart
-          data={PERFORMANCE_TREND_30D}
-          showAxes={false}
-          height={180}
-          primary={{
-            label: "ROAS",
-            color: "#0f4c81",
-            getValue: (d) => d.roas,
-            formatValue: (v) => `${v.toFixed(1)}x`,
-          }}
-          secondary={{
-            label: "CPL (₹)",
-            color: "#0ea5e9",
-            getValue: (d) => d.cpl,
-            formatValue: (v) => formatINR(v),
-          }}
+        <KpiCard
+          label="Active Campaigns"
+          value={String(activeCount)}
+          icon={<Megaphone className="h-4 w-4" />}
+        />
+        <KpiCard
+          label="Avg. CPM"
+          value={avgCpm}
+          badge="-3.2%"
+          badgeTone="green"
+          icon={<TrendingDown className="h-4 w-4" />}
+        />
+        <KpiCard
+          label="Avg. CPC"
+          value={avgCpc}
+          badge="+2.1%"
+          badgeTone="amber"
+          icon={<MousePointerClick className="h-4 w-4" />}
+        />
+        <KpiCard
+          label="Top ROAS"
+          value={topRoas}
+          valueColor="blue"
+          icon={<BarChart3 className="h-4 w-4" />}
         />
       </div>
+
+      <AnalyticsTrendCard
+        title="Campaign Analytics Trend (Sample)"
+        primary={{
+          label: "ROAS",
+          color: "#0f4c81",
+          getValue: (d) => d.roas,
+          formatValue: (v) => `${v.toFixed(1)}x`,
+        }}
+        secondary={{
+          label: "CPL (₹)",
+          color: "#0ea5e9",
+          getValue: (d) => d.cpl,
+          formatValue: (v) => formatINR(v),
+        }}
+      />
 
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="border-b border-slate-100 p-5 dark:border-slate-800">
@@ -140,7 +136,12 @@ export default function CampaignAnalyticsPage() {
               {rows.map((c) => (
                 <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                    {c.name}
+                    <Link
+                      href={`/campaigns/${c.id}`}
+                      className="hover:text-[#1456db] hover:underline dark:hover:text-blue-400"
+                    >
+                      {c.name}
+                    </Link>
                   </td>
                   <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">{c.objective}</td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
@@ -163,6 +164,13 @@ export default function CampaignAnalyticsPage() {
                   </td>
                 </tr>
               ))}
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No campaign metrics match the active topbar filter.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>

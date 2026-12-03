@@ -2,121 +2,90 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowLeftRight, Download } from "lucide-react";
+import { Coins, Layers, Repeat, Smartphone } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
-import { TrendChart } from "@/components/ui/TrendChart";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { PERFORMANCE_TREND_30D } from "@/lib/seed-data";
+import { AnalyticsHeader } from "@/components/AnalyticsHeader";
+import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
 
 export default function AdSetAnalyticsPage() {
-  const { adSets, showToast } = useAdPilot();
-  const rows = adSets.slice(0, 2);
+  const { filteredAdSets, selectedClientId, selectedAccountId, showToast } = useAdPilot();
+  const rows = filteredAdSets.slice(0, 2);
+
+  const isDefault = selectedClientId === "all" && selectedAccountId === "all";
+  const activeCount = isDefault
+    ? 24
+    : filteredAdSets.filter((s) => s.status === "Active").length;
+  const bestCpl = isDefault
+    ? "₹234"
+    : rows.length > 0
+      ? formatINR(Math.min(...rows.map((s) => s.cpl || 234)))
+      : "—";
+
+  const handleExport = () => {
+    downloadCSV(
+      "adpilote-adset-analytics.csv",
+      ["Ad Set", "Placement", "Reach", "Impressions", "Clicks", "Leads", "CPL"],
+      rows.map((s) => [s.name, s.placement, s.reach, s.impressions, s.clicks, s.results, s.cpl])
+    );
+    showToast("CSV exported", "Downloaded adpilote-adset-analytics.csv");
+  };
 
   return (
     <div className="space-y-5">
       <PrototypeBanner />
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Ad Set Analytics
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Evaluate audience segments, placement splits, and optimization goal delivery.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => showToast("Period comparison enabled")}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-            <span>Compare Period</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              downloadCSV(
-                "adpilote-adset-analytics.csv",
-                ["Ad Set", "Placement", "Reach", "Impressions", "Clicks", "Leads", "CPL"],
-                rows.map((s) => [s.name, s.placement, s.reach, s.impressions, s.clicks, s.results, s.cpl])
-              );
-              showToast("CSV exported", "Downloaded adpilote-adset-analytics.csv");
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Export CSV</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="inline-flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
-        <Link
-          href="/analytics"
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          Account Overview
-        </Link>
-        <Link
-          href="/analytics/campaigns"
-          className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          Campaign Analytics
-        </Link>
-        <Link
-          href="/analytics/ad-sets"
-          className="rounded-lg bg-[#eef4ff] px-3 py-1.5 text-xs font-semibold text-[#1456db] dark:bg-blue-950/60 dark:text-blue-400"
-        >
-          Ad Set Analytics
-        </Link>
-      </div>
+      <AnalyticsHeader
+        title="Ad Set Analytics"
+        subtitle="Evaluate audience segments, placement splits, and optimization goal delivery."
+        activeTab="ad-sets"
+        onExportCsv={handleExport}
+      />
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Active Ad Sets" value="24" />
+        <KpiCard
+          label="Active Ad Sets"
+          value={String(activeCount)}
+          icon={<Layers className="h-4 w-4" />}
+        />
         <KpiCard
           label="Top Placement"
           value="IG Reels"
           valueColor="blue"
           badge="3.31% CTR"
           badgeTone="green"
+          icon={<Smartphone className="h-4 w-4" />}
         />
-        <KpiCard label="Avg. Frequency" value="2.4" />
-        <KpiCard label="Best CPL" value="₹234" />
+        <KpiCard
+          label="Avg. Frequency"
+          value="2.4"
+          icon={<Repeat className="h-4 w-4" />}
+        />
+        <KpiCard
+          label="Best CPL"
+          value={bestCpl}
+          icon={<Coins className="h-4 w-4" />}
+        />
       </div>
 
-      <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Ad Set Analytics Trend (Sample)
-          </h2>
-          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#1456db] dark:bg-blue-950/60 dark:text-blue-400">
-            30-Day Window
-          </span>
-        </div>
-        <TrendChart
-          data={PERFORMANCE_TREND_30D}
-          showAxes={false}
-          height={180}
-          primary={{
-            label: "Impressions",
-            color: "#0f4c81",
-            getValue: (d) => d.impressions,
-            formatValue: (v) => formatIndianNumber(v),
-          }}
-          secondary={{
-            label: "Reach",
-            color: "#0ea5e9",
-            getValue: (d) => d.reach,
-            formatValue: (v) => formatIndianNumber(v),
-          }}
-        />
-      </div>
+      <AnalyticsTrendCard
+        title="Ad Set Analytics Trend (Sample)"
+        primary={{
+          label: "Impressions",
+          color: "#0f4c81",
+          getValue: (d) => d.impressions,
+          formatValue: (v) => formatIndianNumber(v),
+        }}
+        secondary={{
+          label: "Reach",
+          color: "#0ea5e9",
+          getValue: (d) => d.reach,
+          formatValue: (v) => formatIndianNumber(v),
+        }}
+      />
 
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="border-b border-slate-100 p-5 dark:border-slate-800">
@@ -145,7 +114,12 @@ export default function AdSetAnalyticsPage() {
               {rows.map((s) => (
                 <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                    {s.name}
+                    <Link
+                      href={`/ad-sets/${s.id}`}
+                      className="hover:text-[#1456db] hover:underline dark:hover:text-blue-400"
+                    >
+                      {s.name}
+                    </Link>
                   </td>
                   <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">
                     {s.placement === "IG Reels" ? "Instagram Reels" : s.placement}
@@ -167,6 +141,13 @@ export default function AdSetAnalyticsPage() {
                   </td>
                 </tr>
               ))}
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No ad set metrics match the active topbar filter.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>
