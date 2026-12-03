@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { Check, Sparkles } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
@@ -9,8 +9,18 @@ import { AIInsightsTabs } from "@/components/AIInsightsTabs";
 import { cn } from "@/lib/format";
 
 export default function AIRecommendationsPage() {
-  const { recommendations, applyRecommendation, dismissRecommendation, refreshRecommendations } =
-    useAdPilot();
+  const {
+    recommendations,
+    selectedClientId,
+    applyRecommendation,
+    dismissRecommendation,
+    refreshRecommendations,
+  } = useAdPilot();
+
+  const visibleRecommendations = useMemo(() => {
+    if (selectedClientId === "all") return recommendations;
+    return recommendations.filter((rec) => rec.clientId === selectedClientId);
+  }, [recommendations, selectedClientId]);
 
   return (
     <div className="space-y-5">
@@ -40,7 +50,7 @@ export default function AIRecommendationsPage() {
       <AIInsightsTabs active="recommendations" />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {recommendations.map((rec) => (
+        {visibleRecommendations.map((rec) => (
           <div
             key={rec.id}
             className={cn(
@@ -56,8 +66,20 @@ export default function AIRecommendationsPage() {
                   {rec.title}
                 </h2>
                 <StatusBadge
-                  label={rec.status === "Applied" ? "Approved" : rec.status === "Dismissed" ? "Dismissed" : "AI Estimate"}
-                  variant={rec.status === "Applied" ? "green" : rec.status === "Dismissed" ? "slate" : "peach"}
+                  label={
+                    rec.status === "Applied"
+                      ? "Approved"
+                      : rec.status === "Dismissed"
+                        ? "Dismissed"
+                        : "AI Estimate"
+                  }
+                  variant={
+                    rec.status === "Applied"
+                      ? "green"
+                      : rec.status === "Dismissed"
+                        ? "slate"
+                        : "peach"
+                  }
                 />
               </div>
 
@@ -83,7 +105,7 @@ export default function AIRecommendationsPage() {
               </p>
             </div>
 
-            <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3.5 dark:border-slate-800">
+            <div className="mt-4 flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 disabled={rec.status !== "Pending"}
@@ -115,6 +137,11 @@ export default function AIRecommendationsPage() {
             </div>
           </div>
         ))}
+        {visibleRecommendations.length === 0 ? (
+          <div className="col-span-full rounded-xl border border-slate-200/90 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+            No AI recommendations for the selected client. Click Refresh AI Scan to re-check.
+          </div>
+        ) : null}
       </div>
     </div>
   );

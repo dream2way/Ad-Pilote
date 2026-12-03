@@ -5,12 +5,13 @@ import { Check } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { AIInsightsTabs } from "@/components/AIInsightsTabs";
-import { formatIndianNumber, formatINR } from "@/lib/format";
+import { cn, formatIndianNumber, formatINR } from "@/lib/format";
 
 export default function AIBudgetPlannerPage() {
-  const { clients, showToast } = useAdPilot();
-  const [budgetInput, setBudgetInput] = useState("550000");
+  const { clients, selectedClientId, applyBudgetAllocation } = useAdPilot();
+  const [budgetInput, setBudgetInput] = useState("₹5,50,000");
   const [priority, setPriority] = useState("Maximize Qualified Leads");
+  const [applied, setApplied] = useState(false);
 
   const numericBudget = Math.max(50000, Number(budgetInput.replace(/[^0-9]/g, "")) || 550000);
 
@@ -35,11 +36,12 @@ export default function AIBudgetPlannerPage() {
           ? [0.52, 0.16, 0.2, 0.12]
           : [0.4, 0.25, 0.22, 0.13];
 
-    return clients.slice(0, 4).map((c, idx) => {
+    const list = clients.slice(0, 4).map((c, idx) => {
       const share = weights[idx] ?? 0.15;
       const allocated = Math.round(numericBudget * share);
       const estLeads = Math.round(allocated / Math.max(c.blendedCpl || 310, 200));
       return {
+        clientId: c.id,
         client: c.name,
         sharePct: Math.round(share * 100),
         allocated,
@@ -47,7 +49,14 @@ export default function AIBudgetPlannerPage() {
         roas: c.roas || 3.8,
       };
     });
-  }, [clients, numericBudget, priority]);
+    if (selectedClientId === "all") return list;
+    return list.filter((row) => row.clientId === selectedClientId);
+  }, [clients, numericBudget, priority, selectedClientId]);
+
+  const handleApply = () => {
+    applyBudgetAllocation(numericBudget, priority);
+    setApplied(true);
+  };
 
   return (
     <div className="space-y-5">
@@ -66,16 +75,16 @@ export default function AIBudgetPlannerPage() {
 
         <button
           type="button"
-          onClick={() =>
-            showToast(
-              "Budget allocation applied",
-              `Simulated ${formatINR(numericBudget)}/mo split (${priority}).`
-            )
-          }
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+          onClick={handleApply}
+          className={cn(
+            "inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold text-white transition",
+            applied
+              ? "bg-emerald-600 hover:bg-emerald-700"
+              : "bg-[#1456db] hover:bg-[#1148b8]"
+          )}
         >
           <Check className="h-3.5 w-3.5" />
-          <span>Apply Allocation</span>
+          <span>{applied ? "Allocation Applied" : "Apply Allocation"}</span>
         </button>
       </div>
 
@@ -88,7 +97,11 @@ export default function AIBudgetPlannerPage() {
           </label>
           <input
             value={budgetInput}
-            onChange={(e) => setBudgetInput(e.target.value)}
+            onChange={(e) => {
+              setBudgetInput(e.target.value);
+              setApplied(false);
+            }}
+            onBlur={() => setBudgetInput(formatINR(numericBudget))}
             className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold tabular-nums text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
           />
         </div>
@@ -99,7 +112,10 @@ export default function AIBudgetPlannerPage() {
           </label>
           <select
             value={priority}
-            onChange={(e) => setPriority(e.target.value)}
+            onChange={(e) => {
+              setPriority(e.target.value);
+              setApplied(false);
+            }}
             className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
           >
             <option>Maximize Qualified Leads</option>

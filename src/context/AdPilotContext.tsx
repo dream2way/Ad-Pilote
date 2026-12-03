@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { formatINR } from "@/lib/format";
 import {
   INITIAL_AD_ACCOUNTS,
   INITIAL_AD_SETS,
@@ -228,6 +229,7 @@ interface AdPilotContextValue extends PersistedState {
   applyRecommendation: (id: string) => void;
   dismissRecommendation: (id: string) => void;
   refreshRecommendations: () => void;
+  applyBudgetAllocation: (monthlyBudget: number, priority: string) => void;
   toggleRuleStatus: (id: string) => void;
   addAutomationRule: (rule: Omit<AutomationRule, "id" | "executions" | "status" | "nodes">) => AutomationRule;
   updateRuleNodes: (id: string, nodes: WorkflowNode[], enable?: boolean) => void;
@@ -866,16 +868,43 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         }
         return c;
       }),
+      appliedDiagnosticIds:
+        rec?.campaignId === "cmp_90188" && !prev.appliedDiagnosticIds.includes("cmp_90188")
+          ? [...prev.appliedDiagnosticIds, "cmp_90188"]
+          : prev.appliedDiagnosticIds,
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Applied AI recommendation: ${rec?.title ?? id}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("AI recommendation applied", rec?.title || "Optimization queued.");
   };
 
   const dismissRecommendation = (id: string) => {
+    const rec = state.recommendations.find((r) => r.id === id);
     setState((prev) => ({
       ...prev,
       recommendations: prev.recommendations.map((r) =>
         r.id === id ? { ...r, status: "Dismissed" } : r
       ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Dismissed AI recommendation: ${rec?.title ?? id}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Recommendation dismissed", undefined, "info");
   };
@@ -888,6 +917,27 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       ),
     }));
     showToast("AI Scan complete", "Analyzed 4 connected Meta accounts for fresh opportunities.");
+  };
+
+  const applyBudgetAllocation = (monthlyBudget: number, priority: string) => {
+    setState((prev) => ({
+      ...prev,
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Applied AI Budget Planner split (${formatINR(monthlyBudget)}/mo · ${priority})`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast(
+      "Budget allocation applied",
+      `Simulated ${formatINR(monthlyBudget)}/mo split (${priority}).`
+    );
   };
 
   const toggleRuleStatus = (id: string) => {
@@ -1358,6 +1408,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         applyRecommendation,
         dismissRecommendation,
         refreshRecommendations,
+        applyBudgetAllocation,
         toggleRuleStatus,
         addAutomationRule,
         updateRuleNodes,
