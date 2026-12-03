@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, Plus, Send, Sparkles } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
@@ -27,12 +27,32 @@ function formatRichText(text: string) {
   });
 }
 
+function formatEstimateText(text: string) {
+  if (text.startsWith("Estimate:")) {
+    return (
+      <>
+        <strong className="font-semibold text-slate-900 dark:text-white">Estimate:</strong>
+        {text.slice("Estimate:".length)}
+      </>
+    );
+  }
+  return text;
+}
+
 export default function AIAssistantPage() {
   const { aiThreads, addAiThread, sendAiMessage, applyAiThreadRecommendation } = useAdPilot();
   const [activeThreadId, setActiveThreadId] = useState(aiThreads[0]?.id ?? "thread-1");
   const [input, setInput] = useState("");
+  const endRef = useRef<HTMLDivElement | null>(null);
 
   const activeThread = aiThreads.find((t) => t.id === activeThreadId) ?? aiThreads[0];
+  const messageCount = activeThread?.messages.length ?? 0;
+
+  useEffect(() => {
+    if (messageCount > 1) {
+      endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [messageCount]);
 
   const handleNewConversation = () => {
     const created = addAiThread("New Analysis Thread");
@@ -136,7 +156,9 @@ export default function AIAssistantPage() {
                         AdPilot AI
                       </span>
                       <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[10.5px] font-semibold text-orange-700 dark:bg-amber-950/60 dark:text-amber-300">
-                        {msg.timestamp}
+                        {msg.timestamp.startsWith("Data:")
+                          ? msg.timestamp
+                          : `Data: ${msg.timestamp}`}
                       </span>
                     </div>
                     <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
@@ -146,7 +168,7 @@ export default function AIAssistantPage() {
                     {msg.recommendation ? (
                       <div className="mt-3 rounded-xl border border-orange-200 bg-orange-50/40 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/20">
                         <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
-                          {msg.recommendation.estimateText}
+                          {formatEstimateText(msg.recommendation.estimateText)}
                         </div>
                         <button
                           type="button"
@@ -175,6 +197,7 @@ export default function AIAssistantPage() {
                   </div>
                 )
               )}
+              <div ref={endRef} />
             </div>
           </div>
 

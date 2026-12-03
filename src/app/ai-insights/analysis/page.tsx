@@ -1,8 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
-import { AlertTriangle, Coins, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
+import { AlertTriangle, Check, Coins, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -11,30 +11,38 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AIInsightsTabs } from "@/components/AIInsightsTabs";
 
 export default function AICampaignAnalysisPage() {
-  const { showToast } = useAdPilot();
+  const { filteredCampaigns, appliedDiagnosticIds, applyDiagnosticFix } = useAdPilot();
 
-  const diagnostics = [
-    {
-      id: "cmp_90124",
-      campaign: "Mattress Lead Generation",
-      client: "SKV Mattress",
-      score: "94 / 100",
-      scoreTone: "green" as const,
-      finding: "IG Reels placement outperforming Feed by 42%",
-      impact: "+18% leads (Est.)",
-      actionType: "inspect" as const,
-    },
-    {
-      id: "cmp_90188",
-      campaign: "Summer Sales Campaign",
-      client: "ABC Electronics",
-      score: "61 / 100",
-      scoreTone: "amber" as const,
-      finding: "High frequency (3.8) driving CPL to ₹412",
-      impact: "-15% CPL (Est.)",
-      actionType: "fix" as const,
-    },
-  ];
+  const summerFixed = appliedDiagnosticIds.includes("cmp_90188");
+
+  const diagnostics = useMemo(() => {
+    const allowedIds = new Set(filteredCampaigns.map((c) => c.id));
+    const base = [
+      {
+        id: "cmp_90124",
+        campaign: "Mattress Lead Generation",
+        client: "SKV Mattress",
+        score: "94 / 100",
+        scoreTone: "green" as const,
+        finding: "IG Reels placement outperforming Feed by 42%",
+        impact: "+18% leads (Est.)",
+        actionType: "inspect" as const,
+      },
+      {
+        id: "cmp_90188",
+        campaign: "Summer Sales Campaign",
+        client: "ABC Electronics",
+        score: summerFixed ? "79 / 100" : "61 / 100",
+        scoreTone: summerFixed ? ("green" as const) : ("amber" as const),
+        finding: summerFixed
+          ? "IG Reels shift queued; frequency pressure mitigated"
+          : "High frequency (3.8) driving CPL to ₹412",
+        impact: "-15% CPL (Est.)",
+        actionType: "fix" as const,
+      },
+    ];
+    return base.filter((row) => allowedIds.has(row.id));
+  }, [filteredCampaigns, summerFixed]);
 
   return (
     <div className="space-y-5">
@@ -65,24 +73,24 @@ export default function AICampaignAnalysisPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Portfolio Health Score"
-          value="86 / 100"
+          value={summerFixed ? "91 / 100" : "86 / 100"}
           valueColor="blue"
-          badge="+4 pts"
+          badge={summerFixed ? "+9 pts" : "+4 pts"}
           badgeTone="green"
           icon={<ShieldCheck className="h-4 w-4" />}
         />
         <KpiCard
           label="Wasted Spend Detected"
-          value="₹18,400"
-          badge="3.8% of spend"
-          badgeTone="amber"
+          value={summerFixed ? "₹6,200" : "₹18,400"}
+          badge={summerFixed ? "1.3% of spend" : "3.8% of spend"}
+          badgeTone={summerFixed ? "green" : "amber"}
           icon={<Coins className="h-4 w-4" />}
         />
         <KpiCard
           label="Creative Fatigue Alerts"
-          value="2 Ads"
-          badge="CTR -14%"
-          badgeTone="red"
+          value={summerFixed ? "1 Ad" : "2 Ads"}
+          badge={summerFixed ? "Improving" : "CTR -14%"}
+          badgeTone={summerFixed ? "amber" : "red"}
           icon={<AlertTriangle className="h-4 w-4" />}
         />
         <KpiCard
@@ -120,7 +128,12 @@ export default function AICampaignAnalysisPage() {
               {diagnostics.map((row) => (
                 <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                    {row.campaign}
+                    <Link
+                      href={`/campaigns/${row.id}`}
+                      className="hover:text-[#1456db] hover:underline dark:hover:text-blue-400"
+                    >
+                      {row.campaign}
+                    </Link>
                   </td>
                   <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">{row.client}</td>
                   <td className="px-3 py-3.5">
@@ -138,15 +151,15 @@ export default function AICampaignAnalysisPage() {
                       >
                         Inspect
                       </Link>
+                    ) : summerFixed ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Applied</span>
+                      </span>
                     ) : (
                       <button
                         type="button"
-                        onClick={() =>
-                          showToast(
-                            "Optimization queued",
-                            "Applied IG Reels placement shift for Summer Sales Campaign."
-                          )
-                        }
+                        onClick={() => applyDiagnosticFix(row.id, row.campaign)}
                         className="rounded-lg bg-[#1456db] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
                       >
                         Fix Now
@@ -155,6 +168,13 @@ export default function AICampaignAnalysisPage() {
                   </td>
                 </tr>
               ))}
+              {diagnostics.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No AI diagnostics for the selected client or ad account filter.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>

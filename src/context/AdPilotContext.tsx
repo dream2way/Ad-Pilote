@@ -71,6 +71,7 @@ interface PersistedState {
   notifications: AppNotification[];
   securityLogs: SecurityLog[];
   integrationSettings: IntegrationSettings;
+  appliedDiagnosticIds: string[];
 }
 
 const STORAGE_KEY = "adpilote_prototype_state_v1";
@@ -99,6 +100,7 @@ function getInitialPersistedState(): PersistedState {
       instantLeadWebhook: true,
       webhookUrl: "https://api.dream2way.in/webhooks/meta-leads",
     },
+    appliedDiagnosticIds: [],
   };
 }
 
@@ -246,6 +248,7 @@ interface AdPilotContextValue extends PersistedState {
   addAiThread: (title?: string) => AIChatThread;
   sendAiMessage: (threadId: string, prompt: string) => void;
   applyAiThreadRecommendation: (threadId: string, messageId: string) => void;
+  applyDiagnosticFix: (campaignId: string, campaignName: string) => void;
   inviteTeamMember: (member: { name: string; email: string; role: TeamMember["role"]; assignedClients: string[] }) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
@@ -1141,8 +1144,18 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     if (!trimmed) return;
     const lower = trimmed.toLowerCase();
 
-    let replyText =
-      "Based on your 30-day sample data (₹4,85,200 total spend, 1,482 leads, 4.2x blended ROAS), **SKV Mattress** delivers the strongest efficiency at ₹248 CPL while **ABC Electronics** accounts for most CPL inflation.";
+    const scopeCampaigns = filteredCampaigns.length > 0 ? filteredCampaigns : state.campaigns;
+    const activeAccountsCount = filteredAccounts.filter(
+      (a) => a.permissionStatus !== "Auth Expired"
+    ).length;
+    const topRoasCampaign =
+      [...scopeCampaigns].sort((a, b) => b.roas - a.roas)[0] ?? state.campaigns[0];
+    const highestCplCampaign =
+      [...scopeCampaigns].filter((c) => c.cpl > 0).sort((a, b) => b.cpl - a.cpl)[0] ??
+      state.campaigns[1];
+    const topAd = [...state.ads].sort((a, b) => b.ctr - a.ctr)[0];
+
+    let replyText = `Across ${Math.max(activeAccountsCount, 1)} connected Meta accounts (₹4,85,200 total spend), **${topRoasCampaign.name}** (${topRoasCampaign.clientName}) leads with **${topRoasCampaign.roas.toFixed(1)}x ROAS** and **₹${topRoasCampaign.cpl} CPL**. Meanwhile, **${highestCplCampaign.name}** (${highestCplCampaign.clientName}) shows an elevated CPL at **₹${highestCplCampaign.cpl}**.`;
     let rec: AIChatThread["messages"][number]["recommendation"] | undefined = {
       estimateText:
         "Estimate: Reallocating ₹15,000/wk to high-CTR IG Reels cuts blended CPL by ~12% (84% confidence).",
@@ -1151,17 +1164,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (lower.includes("best") || lower.includes("top")) {
-      replyText =
-        "**Mattress Lead Generation** (SKV Mattress) is your top campaign with **4.6x ROAS**, **574 leads**, and **₹248 CPL**. Its **Ortho-Foam-Video-15s** creative leads at **3.31% CTR** and **38.4% thumbstop rate**.";
+      replyText = `**${topRoasCampaign.name}** (${topRoasCampaign.clientName}) is your top campaign with **${topRoasCampaign.roas.toFixed(1)}x ROAS**, **${topRoasCampaign.results} ${topRoasCampaign.resultsUnit.toLowerCase()}**, and **₹${topRoasCampaign.cpl} CPL**. Its **${topAd?.name ?? "Ortho-Foam-Video-15s"}** creative leads at **${(topAd?.ctr ?? 3.31).toFixed(2)}% CTR** and **${(topAd?.thumbstopRate ?? 38.4).toFixed(1)}% thumbstop rate**.`;
       rec = {
-        estimateText:
-          "Estimate: Increasing Mattress Lead Generation budget +15% (to ₹6,325/day) yields ~82 additional monthly leads.",
+        estimateText: `Estimate: Increasing ${topRoasCampaign.name} budget +15% (to ₹${Math.round(topRoasCampaign.dailyBudget * 1.15).toLocaleString("en-IN")}/day) yields ~82 additional monthly leads.`,
         actionLabel: "Apply Recommendation",
         applied: false,
       };
     } else if (lower.includes("cpl") || lower.includes("highest")) {
-      replyText =
-        "**Summer Sales Campaign** (ABC Electronics) has the highest CPL at **₹412** (target ₹260) due to high ad frequency (**3.8**) and a low **0.64% CTR** on Audience Network placements.";
+      replyText = `**${highestCplCampaign.name}** (${highestCplCampaign.clientName}) has the highest CPL at **₹${highestCplCampaign.cpl}** (target ₹260) due to high ad frequency (**${highestCplCampaign.frequency.toFixed(1)}**) and a low **0.64% CTR** on Audience Network placements.`;
     } else if (lower.includes("wasted") || lower.includes("waste")) {
       replyText =
         "AdPilot AI detected **₹18,400** (3.8% of total spend) in inefficient placements—primarily Audience Network inventory on ABC Electronics and fatigued retargeting carousels on XYZ Fitness (frequency 4.1).";
@@ -1196,6 +1206,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   };
 
   const applyAiThreadRecommendation = (threadId: string, messageId: string) => {
+    const thread = state.aiThreads.find((t) => t.id === threadId);
     setState((prev) => ({
       ...prev,
       aiThreads: prev.aiThreads.map((t) =>
@@ -1210,8 +1221,42 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             }
           : t
       ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Applied AdPilot AI recommendation from thread "${thread?.title ?? threadId}"`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("AI Recommendation applied", "Simulated budget & placement optimization saved.");
+  };
+
+  const applyDiagnosticFix = (campaignId: string, campaignName: string) => {
+    if (state.appliedDiagnosticIds.includes(campaignId)) return;
+    setState((prev) => ({
+      ...prev,
+      appliedDiagnosticIds: [...prev.appliedDiagnosticIds, campaignId],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Applied AI diagnostic optimization for ${campaignName}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast(
+      "Optimization queued",
+      `Applied IG Reels placement shift for ${campaignName}.`
+    );
   };
 
   const inviteTeamMember: AdPilotContextValue["inviteTeamMember"] = ({
@@ -1327,6 +1372,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         addAiThread,
         sendAiMessage,
         applyAiThreadRecommendation,
+        applyDiagnosticFix,
         inviteTeamMember,
         markNotificationRead,
         markAllNotificationsRead,
