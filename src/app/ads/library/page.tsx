@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { Image as ImageIcon, Upload, X } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
@@ -8,24 +9,26 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import type { MediaAsset } from "@/lib/types";
 
 export default function CreativeLibraryPage() {
-  const { mediaAssets, clients, addMediaAsset } = useAdPilot();
+  const { filteredMediaAssets, clients, addMediaAsset } = useAdPilot();
   const [uploadOpen, setUploadOpen] = useState(false);
   const [previewItem, setPreviewItem] = useState<MediaAsset | null>(null);
 
   const [filename, setFilename] = useState("");
   const [clientId, setClientId] = useState(clients[0]?.id ?? "skv-mattress");
   const [assetType, setAssetType] = useState<MediaAsset["type"]>("Video");
+  const [specLabel, setSpecLabel] = useState("15s");
 
   const handleUpload = (e: React.FormEvent) => {
     e.preventDefault();
     if (!filename.trim()) return;
     const client = clients.find((c) => c.id === clientId) ?? clients[0];
+    const cleanSpec = specLabel.trim() || (assetType === "Video" ? "15s" : "1080×1080");
     addMediaAsset({
       filename: filename.trim(),
       clientId: client.id,
       clientName: client.name,
       type: assetType,
-      metaInfo: `${client.name} · ${assetType} · Ready`,
+      metaInfo: `${client.name} · ${assetType} · ${cleanSpec}`,
       ctr: 2.95,
       size: assetType === "Video" ? "12.8 MB" : "3.1 MB",
     });
@@ -58,7 +61,7 @@ export default function CreativeLibraryPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {mediaAssets.map((asset) => (
+        {filteredMediaAssets.map((asset) => (
           <div
             key={asset.id}
             className="flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900"
@@ -87,6 +90,11 @@ export default function CreativeLibraryPage() {
             </div>
           </div>
         ))}
+        {filteredMediaAssets.length === 0 ? (
+          <div className="col-span-full rounded-xl border border-slate-200/90 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+            No creative assets found for the selected client.
+          </div>
+        ) : null}
       </div>
 
       {uploadOpen ? (
@@ -120,7 +128,7 @@ export default function CreativeLibraryPage() {
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Client
@@ -128,7 +136,7 @@ export default function CreativeLibraryPage() {
                   <select
                     value={clientId}
                     onChange={(e) => setClientId(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   >
                     {clients.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -143,13 +151,30 @@ export default function CreativeLibraryPage() {
                   </label>
                   <select
                     value={assetType}
-                    onChange={(e) => setAssetType(e.target.value as MediaAsset["type"])}
-                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    onChange={(e) => {
+                      const nextType = e.target.value as MediaAsset["type"];
+                      setAssetType(nextType);
+                      setSpecLabel(
+                        nextType === "Video" ? "15s" : nextType === "Carousel" ? "4 cards" : "1080×1080"
+                      );
+                    }}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   >
                     <option value="Video">Video</option>
                     <option value="Image">Image</option>
                     <option value="Carousel">Carousel</option>
                   </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Spec
+                  </label>
+                  <input
+                    value={specLabel}
+                    onChange={(e) => setSpecLabel(e.target.value)}
+                    placeholder="15s"
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                  />
                 </div>
               </div>
             </div>
@@ -194,8 +219,17 @@ export default function CreativeLibraryPage() {
               </span>
             </div>
             <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-              <span>Size: {previewItem.size}</span>
-              <StatusBadge label={`${previewItem.ctr.toFixed(2)}% CTR`} variant="green" />
+              <div className="flex items-center gap-2.5">
+                <span>Size: {previewItem.size}</span>
+                <StatusBadge label={`${previewItem.ctr.toFixed(2)}% CTR`} variant="green" />
+              </div>
+              <Link
+                href={`/ads/new?asset=${previewItem.id}`}
+                onClick={() => setPreviewItem(null)}
+                className="font-semibold text-[#1456db] hover:underline dark:text-blue-400"
+              >
+                Use in Create Ad →
+              </Link>
             </div>
           </div>
         </div>

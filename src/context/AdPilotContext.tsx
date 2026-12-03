@@ -193,6 +193,7 @@ interface AdPilotContextValue extends PersistedState {
   filteredCampaigns: Campaign[];
   filteredAdSets: AdSet[];
   filteredAds: AdCreative[];
+  filteredMediaAssets: MediaAsset[];
   filteredLeads: Lead[];
   unreadNotificationsCount: number;
   pendingApprovalsCount: number;
@@ -219,6 +220,8 @@ interface AdPilotContextValue extends PersistedState {
   updateAdSet: (id: string, patch: Partial<AdSet>) => void;
   toggleAdSetStatus: (id: string) => void;
   addAd: (ad: Omit<AdCreative, "id" | "impressions" | "clicks" | "ctr" | "spent" | "leads" | "thumbstopRate">) => AdCreative;
+  updateAd: (id: string, patch: Partial<AdCreative>) => void;
+  toggleAdStatus: (id: string) => void;
   addMediaAsset: (asset: Omit<MediaAsset, "id" | "uploadedAt">) => MediaAsset;
   applyRecommendation: (id: string) => void;
   dismissRecommendation: (id: string) => void;
@@ -362,6 +365,13 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       return true;
     });
   }, [state.ads, filteredCampaigns, selectedClientId, selectedAccountId]);
+
+  const filteredMediaAssets = useMemo(() => {
+    return state.mediaAssets.filter((asset) => {
+      if (selectedClientId !== "all" && asset.clientId !== selectedClientId) return false;
+      return true;
+    });
+  }, [state.mediaAssets, selectedClientId]);
 
   const filteredLeads = useMemo(() => {
     return state.leads.filter((lead) => {
@@ -758,9 +768,61 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       ads: [created, ...prev.ads],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Created advertisement ${created.name} for ${created.clientName}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Advertisement saved", `${created.name} added to Ads & Creatives.`);
     return created;
+  };
+
+  const updateAd = (id: string, patch: Partial<AdCreative>) => {
+    const existing = state.ads.find((a) => a.id === id);
+    setState((prev) => ({
+      ...prev,
+      ads: prev.ads.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Updated creative copy for ${patch.name ?? existing?.name ?? id}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Advertisement updated", "Creative copy and identity saved.");
+  };
+
+  const toggleAdStatus = (id: string) => {
+    const existing = state.ads.find((a) => a.id === id);
+    const nextStatus: AdCreative["status"] = existing?.status === "Active" ? "Paused" : "Active";
+    setState((prev) => ({
+      ...prev,
+      ads: prev.ads.map((a) => (a.id === id ? { ...a, status: nextStatus } : a)),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Set advertisement ${existing?.name ?? id} status to ${nextStatus}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast(`Advertisement ${nextStatus}`, `${existing?.name ?? id} is now ${nextStatus}.`);
   };
 
   const addMediaAsset: AdPilotContextValue["addMediaAsset"] = (input) => {
@@ -772,6 +834,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       mediaAssets: [created, ...prev.mediaAssets],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Uploaded creative asset ${created.filename} (${created.type}) for ${created.clientName}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Asset uploaded", `${created.filename} added to Creative Library.`);
     return created;
@@ -1215,6 +1288,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         filteredCampaigns,
         filteredAdSets,
         filteredAds,
+        filteredMediaAssets,
         filteredLeads,
         unreadNotificationsCount,
         pendingApprovalsCount,
@@ -1233,6 +1307,8 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         updateAdSet,
         toggleAdSetStatus,
         addAd,
+        updateAd,
+        toggleAdStatus,
         addMediaAsset,
         applyRecommendation,
         dismissRecommendation,
