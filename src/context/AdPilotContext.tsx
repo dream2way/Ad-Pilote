@@ -17,6 +17,8 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_PENDING_APPROVALS,
   INITIAL_RECOMMENDATIONS,
+  INITIAL_REPORTS,
+  INITIAL_SCHEDULED_REPORTS,
   INITIAL_SECURITY_LOGS,
   INITIAL_TEAM,
 } from "@/lib/seed-data";
@@ -30,12 +32,14 @@ import type {
   AutomationRule,
   Campaign,
   Client,
+  GeneratedReport,
   Lead,
   LeadFollowUp,
   LeadStage,
   MediaAsset,
   MetaAdAccount,
   PendingApproval,
+  ScheduledReport,
   SecurityLog,
   TeamMember,
   WorkflowNode,
@@ -71,6 +75,8 @@ interface PersistedState {
   teamMembers: TeamMember[];
   notifications: AppNotification[];
   securityLogs: SecurityLog[];
+  reports: GeneratedReport[];
+  scheduledReports: ScheduledReport[];
   integrationSettings: IntegrationSettings;
   appliedDiagnosticIds: string[];
 }
@@ -96,6 +102,8 @@ function getInitialPersistedState(): PersistedState {
     teamMembers: INITIAL_TEAM,
     notifications: INITIAL_NOTIFICATIONS,
     securityLogs: INITIAL_SECURITY_LOGS,
+    reports: INITIAL_REPORTS,
+    scheduledReports: INITIAL_SCHEDULED_REPORTS,
     integrationSettings: {
       autoSyncInsights: true,
       instantLeadWebhook: true,
@@ -254,6 +262,10 @@ interface AdPilotContextValue extends PersistedState {
   inviteTeamMember: (member: { name: string; email: string; role: TeamMember["role"]; assignedClients: string[] }) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
+  addGeneratedReport: (input: Omit<GeneratedReport, "id" | "generatedAt">) => GeneratedReport;
+  addScheduledReport: (input: Omit<ScheduledReport, "id" | "status">) => ScheduledReport;
+  toggleScheduledReportStatus: (id: string) => void;
+  sendReportEmail: (reportTitle: string, recipientEmail: string) => void;
 }
 
 const AdPilotContext = createContext<AdPilotContextValue | null>(null);
@@ -1547,6 +1559,98 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     showToast("All notifications marked as read");
   };
 
+  const addGeneratedReport: AdPilotContextValue["addGeneratedReport"] = (input) => {
+    const created: GeneratedReport = {
+      ...input,
+      id: `rep-${Date.now()}`,
+      generatedAt: "Just now",
+    };
+    setState((prev) => ({
+      ...prev,
+      reports: [created, ...prev.reports],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Generated report "${created.title}" (${created.format})`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Report ready", `${created.title} (${created.format})`);
+    return created;
+  };
+
+  const addScheduledReport: AdPilotContextValue["addScheduledReport"] = (input) => {
+    const created: ScheduledReport = {
+      ...input,
+      id: `sched-${Date.now()}`,
+      status: "Active",
+    };
+    setState((prev) => ({
+      ...prev,
+      scheduledReports: [created, ...prev.scheduledReports],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Scheduled report "${created.name}" (${created.frequency}) for ${created.recipients}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Schedule created", `${created.name} will run ${created.frequency}.`);
+    return created;
+  };
+
+  const toggleScheduledReportStatus = (id: string) => {
+    const existing = state.scheduledReports.find((s) => s.id === id);
+    const nextStatus: ScheduledReport["status"] =
+      existing?.status === "Active" ? "Paused" : "Active";
+    setState((prev) => ({
+      ...prev,
+      scheduledReports: prev.scheduledReports.map((s) =>
+        s.id === id ? { ...s, status: nextStatus } : s
+      ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Set scheduled report ${existing?.name ?? id} status to ${nextStatus}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast(`Schedule ${nextStatus}`, `${existing?.name ?? id} is now ${nextStatus}.`);
+  };
+
+  const sendReportEmail = (reportTitle: string, recipientEmail: string) => {
+    setState((prev) => ({
+      ...prev,
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Emailed report "${reportTitle}" to ${recipientEmail}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Report emailed to client", `Sent "${reportTitle}" to ${recipientEmail}.`);
+  };
+
   return (
     <AdPilotContext.Provider
       value={{
@@ -1621,6 +1725,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         inviteTeamMember,
         markNotificationRead,
         markAllNotificationsRead,
+        addGeneratedReport,
+        addScheduledReport,
+        toggleScheduledReportStatus,
+        sendReportEmail,
       }}
     >
       {children}

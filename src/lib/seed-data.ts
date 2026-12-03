@@ -9,11 +9,13 @@ import type {
   Campaign,
   Client,
   DailyMetricPoint,
+  GeneratedReport,
   Lead,
   LeadFollowUp,
   MediaAsset,
   MetaAdAccount,
   PendingApproval,
+  ScheduledReport,
   SecurityLog,
   TeamMember,
 } from "./types";
@@ -1166,4 +1168,52 @@ export const PERFORMANCE_TREND_30D: DailyMetricPoint[] = [
   { date: "Nov 24", spend: 17900, leads: 54, cpl: 331, roas: 4.2, reach: 36900, impressions: 49200 },
   { date: "Nov 28", spend: 21200, leads: 63, cpl: 337, roas: 4.3, reach: 42100, impressions: 56800 },
   { date: "Dec 01", spend: 22900, leads: 69, cpl: 332, roas: 4.4, reach: 45200, impressions: 61400 },
+];
+
+export const INITIAL_REPORTS: GeneratedReport[] = [
+  {
+    id: "rep-1",
+    title: "SKV Mattress — Monthly Executive Report",
+    type: "Monthly",
+    clientId: "skv-mattress",
+    clientName: "SKV Mattress",
+    dateRange: "Nov 1 – Nov 30",
+    format: "PDF",
+    generatedAt: "Dec 1, 08:00 IST",
+  },
+  {
+    id: "rep-2",
+    title: "ABC Electronics — Weekly Lead Audit",
+    type: "Weekly",
+    clientId: "abc-electronics",
+    clientName: "ABC Electronics",
+    dateRange: "Nov 24 – Nov 30",
+    format: "Excel (.xlsx)",
+    generatedAt: "Nov 30, 18:00 IST",
+  },
+];
+
+export const INITIAL_SCHEDULED_REPORTS: ScheduledReport[] = [
+  {
+    id: "sched-1",
+    name: "SKV Executive Monthly",
+    clientId: "skv-mattress",
+    clientName: "SKV Mattress",
+    frequency: "1st of every month",
+    recipients: "rohan@skvmattress.in",
+    format: "PDF",
+    nextRun: "Jan 1, 2027",
+    status: "Active",
+  },
+  {
+    id: "sched-2",
+    name: "ABC Weekly Lead Pulse",
+    clientId: "abc-electronics",
+    clientName: "ABC Electronics",
+    frequency: "Every Monday 09:00",
+    recipients: "meera@abcelectronics.in",
+    format: "Excel",
+    nextRun: "Dec 7, 2026",
+    status: "Active",
+  },
 ];

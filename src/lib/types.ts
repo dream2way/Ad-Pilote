@@ -301,3 +301,26 @@ export interface DailyMetricPoint {
   reach: number;
   impressions: number;
 }
+
+export interface GeneratedReport {
+  id: string;
+  title: string;
+  type: "Monthly" | "Weekly" | "Executive" | "Creative";
+  clientId: string;
+  clientName: string;
+  dateRange: string;
+  format: "PDF" | "CSV" | "Excel (.xlsx)";
+  generatedAt: string;
+}
+
+export interface ScheduledReport {
+  id: string;
+  name: string;
+  clientId: string;
+  clientName: string;
+  frequency: string;
+  recipients: string;
+  format: "PDF" | "Excel" | "CSV";
+  nextRun: string;
+  status: "Active" | "Paused";
+}
