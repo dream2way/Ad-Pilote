@@ -16,6 +16,7 @@ import {
   INITIAL_MEDIA_ASSETS,
   INITIAL_NOTIFICATIONS,
   INITIAL_PENDING_APPROVALS,
+  INITIAL_PERMISSION_MATRIX,
   INITIAL_RECOMMENDATIONS,
   INITIAL_REPORTS,
   INITIAL_SCHEDULED_REPORTS,
@@ -39,6 +40,7 @@ import type {
   MediaAsset,
   MetaAdAccount,
   PendingApproval,
+  PermissionMatrixRow,
   ScheduledReport,
   SecurityLog,
   TeamMember,
@@ -73,6 +75,7 @@ interface PersistedState {
   followUps: LeadFollowUp[];
   aiThreads: AIChatThread[];
   teamMembers: TeamMember[];
+  permissionMatrix: PermissionMatrixRow[];
   notifications: AppNotification[];
   securityLogs: SecurityLog[];
   reports: GeneratedReport[];
@@ -100,6 +103,7 @@ function getInitialPersistedState(): PersistedState {
     followUps: INITIAL_FOLLOW_UPS,
     aiThreads: INITIAL_AI_THREADS,
     teamMembers: INITIAL_TEAM,
+    permissionMatrix: INITIAL_PERMISSION_MATRIX,
     notifications: INITIAL_NOTIFICATIONS,
     securityLogs: INITIAL_SECURITY_LOGS,
     reports: INITIAL_REPORTS,
@@ -259,7 +263,10 @@ interface AdPilotContextValue extends PersistedState {
   sendAiMessage: (threadId: string, prompt: string) => void;
   applyAiThreadRecommendation: (threadId: string, messageId: string) => void;
   applyDiagnosticFix: (campaignId: string, campaignName: string) => void;
-  inviteTeamMember: (member: { name: string; email: string; role: TeamMember["role"]; assignedClients: string[] }) => void;
+  inviteTeamMember: (member: { name: string; email: string; role: TeamMember["role"]; assignedClients: string[] }) => TeamMember;
+  updateTeamMemberRole: (id: string, role: TeamMember["role"], assignedClients?: string[]) => void;
+  removeTeamMember: (id: string) => void;
+  savePermissionMatrix: (rows: PermissionMatrixRow[]) => void;
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   addGeneratedReport: (input: Omit<GeneratedReport, "id" | "generatedAt">) => GeneratedReport;
@@ -1536,12 +1543,115 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       assignedClients,
       status: "Invited",
       lastActive: "Invite sent",
+      activities: [
+        {
+          id: `ta-${Date.now()}`,
+          timestamp: "Just now",
+          action: "Workspace Invite Sent",
+          workspace: "Dream2Way Digital",
+          target: `Role: ${role}`,
+        },
+      ],
     };
     setState((prev) => ({
       ...prev,
       teamMembers: [...prev.teamMembers, created],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Invited ${name} (${email}) as ${role}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Team invite sent", `${name} invited as ${role}.`);
+    return created;
+  };
+
+  const updateTeamMemberRole = (
+    id: string,
+    role: TeamMember["role"],
+    assignedClients?: string[]
+  ) => {
+    const existing = state.teamMembers.find((m) => m.id === id);
+    setState((prev) => ({
+      ...prev,
+      teamMembers: prev.teamMembers.map((m) =>
+        m.id === id
+          ? {
+              ...m,
+              role,
+              assignedClients: assignedClients ?? m.assignedClients,
+              activities: [
+                {
+                  id: `ta-${Date.now()}`,
+                  timestamp: "Just now",
+                  action: "Role Updated",
+                  workspace: "Dream2Way Digital",
+                  target: role,
+                },
+                ...(m.activities ?? []),
+              ],
+            }
+          : m
+      ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Changed role for ${existing?.name ?? id} to ${role}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Member role updated", `${existing?.name ?? id} is now ${role}.`);
+  };
+
+  const removeTeamMember = (id: string) => {
+    const existing = state.teamMembers.find((m) => m.id === id);
+    if (!existing) return;
+    setState((prev) => ({
+      ...prev,
+      teamMembers: prev.teamMembers.filter((m) => m.id !== id),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Removed team member ${existing.name} (${existing.email})`,
+          ipAddress: "103.21.124.18",
+          severity: "Warning",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Team member removed", `${existing.name} access revoked.`, "warning");
+  };
+
+  const savePermissionMatrix = (rows: PermissionMatrixRow[]) => {
+    setState((prev) => ({
+      ...prev,
+      permissionMatrix: rows,
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: "Updated Role & Permission Matrix capability flags",
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Permission matrix saved", "Role access flags updated across workspace.");
   };
 
   const markNotificationRead = (id: string) => {
@@ -1723,6 +1833,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         applyAiThreadRecommendation,
         applyDiagnosticFix,
         inviteTeamMember,
+        updateTeamMemberRole,
+        removeTeamMember,
+        savePermissionMatrix,
         markNotificationRead,
         markAllNotificationsRead,
         addGeneratedReport,

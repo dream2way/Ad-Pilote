@@ -205,6 +205,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ["/leads/follow-ups", ["Business Management", "Lead Follow-up Management"]],
       ["/leads/new", ["Business Management", "Add New Lead"]],
       ["/leads", ["Business Management", "Leads Overview"]],
+      ["/team/invite", ["Business Management", "Invite Team Member"]],
+      ["/team/roles", ["Business Management", "Role & Permission Management"]],
       ["/team", ["Business Management", "Team Members"]],
       ["/media-library", ["Business Management", "Media Library"]],
       ["/notifications", ["Business Management", "Notifications"]],
@@ -239,6 +241,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (pathname.startsWith("/leads/") && !["/leads/kanban", "/leads/table", "/leads/assign", "/leads/follow-ups", "/leads/new"].includes(pathname)) {
       return ["Business Management", "Lead Details"];
+    }
+    if (pathname.startsWith("/team/") && !["/team/invite", "/team/roles"].includes(pathname)) {
+      return ["Business Management", "Team Member Details"];
     }
 
     for (const [prefix, crumbs] of map) {

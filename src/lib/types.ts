@@ -262,15 +262,36 @@ export interface AIChatThread {
   messages: AIChatMessage[];
 }
 
+export interface TeamActivityItem {
+  id: string;
+  timestamp: string;
+  action: string;
+  workspace: string;
+  target: string;
+}
+
 export interface TeamMember {
   id: string;
   name: string;
   initials: string;
   email: string;
-  role: "Agency Owner" | "Account Manager" | "Performance Analyst" | "CRM Specialist";
+  role: "Organization Owner" | "Agency Manager" | "Analyst" | "Client User";
   assignedClients: string[];
   status: "Active" | "Invited";
   lastActive: string;
+  activities?: TeamActivityItem[];
+}
+
+export type PermissionValue = "✓" | "✓ (Own)" | "—";
+
+export interface PermissionMatrixRow {
+  id: string;
+  permission: string;
+  superAdmin: PermissionValue;
+  orgOwner: PermissionValue;
+  agencyManager: PermissionValue;
+  analyst: PermissionValue;
+  clientUser: PermissionValue;
 }
 
 export interface AppNotification {
