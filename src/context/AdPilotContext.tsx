@@ -216,6 +216,8 @@ interface AdPilotContextValue extends PersistedState {
   toggleCampaignStatus: (id: string) => void;
   duplicateCampaign: (id: string) => Campaign | null;
   addAdSet: (adSet: Omit<AdSet, "id" | "spent" | "reach" | "impressions" | "clicks" | "results" | "resultsLabel" | "cpl" | "ctr">) => AdSet;
+  updateAdSet: (id: string, patch: Partial<AdSet>) => void;
+  toggleAdSetStatus: (id: string) => void;
   addAd: (ad: Omit<AdCreative, "id" | "impressions" | "clicks" | "ctr" | "spent" | "leads" | "thumbstopRate">) => AdCreative;
   addMediaAsset: (asset: Omit<MediaAsset, "id" | "uploadedAt">) => MediaAsset;
   applyRecommendation: (id: string) => void;
@@ -685,9 +687,61 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       adSets: [created, ...prev.adSets],
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Created ad set ${created.name} under ${created.campaignName}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
     }));
     showToast("Ad Set created", created.name);
     return created;
+  };
+
+  const updateAdSet = (id: string, patch: Partial<AdSet>) => {
+    const existing = state.adSets.find((s) => s.id === id);
+    setState((prev) => ({
+      ...prev,
+      adSets: prev.adSets.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Updated ad set ${patch.name ?? existing?.name ?? id}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Ad Set updated", "Targeting and budget changes saved.");
+  };
+
+  const toggleAdSetStatus = (id: string) => {
+    const existing = state.adSets.find((s) => s.id === id);
+    const nextStatus: AdSet["status"] = existing?.status === "Active" ? "Paused" : "Active";
+    setState((prev) => ({
+      ...prev,
+      adSets: prev.adSets.map((s) => (s.id === id ? { ...s, status: nextStatus } : s)),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Set ad set ${existing?.name ?? id} status to ${nextStatus}`,
+          ipAddress: "103.21.124.18",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast(`Ad Set ${nextStatus}`, `${existing?.name ?? id} is now ${nextStatus}.`);
   };
 
   const addAd: AdPilotContextValue["addAd"] = (input) => {
@@ -1176,6 +1230,8 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         toggleCampaignStatus,
         duplicateCampaign,
         addAdSet,
+        updateAdSet,
+        toggleAdSetStatus,
         addAd,
         addMediaAsset,
         applyRecommendation,

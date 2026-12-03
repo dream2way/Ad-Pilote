@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, X } from "lucide-react";
+import { ChevronDown, Plus, Search, X } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { PaginationBar } from "@/components/ui/PaginationBar";
@@ -11,12 +11,34 @@ import { formatINR } from "@/lib/format";
 export default function AdSetsPage() {
   const { filteredAdSets, campaigns, addAdSet } = useAdPilot();
   const [modalOpen, setModalOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [placementFilter, setPlacementFilter] = useState("All Placements");
 
   const [name, setName] = useState("");
   const [campaignId, setCampaignId] = useState(campaigns[0]?.id ?? "cmp_90124");
   const [audience, setAudience] = useState("Tier-1 Cities · 25-54");
+  const [locations, setLocations] = useState("Mumbai, Pune, Bengaluru, Delhi NCR");
+  const [ageRange, setAgeRange] = useState("25-54");
   const [placement, setPlacement] = useState("Advantage+");
+  const [optimizationGoal, setOptimizationGoal] = useState("Leads");
   const [dailyBudget, setDailyBudget] = useState("2500");
+
+  const visibleAdSets = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return filteredAdSets.filter((set) => {
+      if (placementFilter !== "All Placements" && set.placement !== placementFilter) return false;
+      if (
+        q &&
+        !set.name.toLowerCase().includes(q) &&
+        !set.campaignName.toLowerCase().includes(q) &&
+        !set.clientName.toLowerCase().includes(q) &&
+        !set.audience.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [filteredAdSets, search, placementFilter]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,14 +51,14 @@ export default function AdSetsPage() {
       clientId: parent.clientId,
       clientName: parent.clientName,
       audience,
-      locations: "Mumbai, Bengaluru, Delhi NCR",
-      ageRange: "25-54",
+      locations,
+      ageRange,
       gender: "All Genders",
       placement,
-      optimizationGoal: parent.objective,
-      schedule: "Ongoing · Optimization: Leads",
+      optimizationGoal,
+      schedule: `Ongoing · Optimization: ${optimizationGoal}`,
       status: "Active",
-      dailyBudget: Number(dailyBudget) || 2500,
+      dailyBudget: Math.max(500, Number(dailyBudget.replace(/[^0-9]/g, "")) || 2500),
     });
     setName("");
     setModalOpen(false);
@@ -68,11 +90,40 @@ export default function AdSetsPage() {
       </div>
 
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-100 p-5 dark:border-slate-800">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">All Ad Sets</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Compare audience segments, placements, and cost per result.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5 dark:border-slate-800">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">All Ad Sets</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Compare audience segments, placements, and cost per result.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-52">
+              <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search ad sets..."
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="relative">
+              <select
+                value={placementFilter}
+                onChange={(e) => setPlacementFilter(e.target.value)}
+                aria-label="Filter by placement"
+                className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-semibold text-slate-700 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                <option>All Placements</option>
+                <option>Advantage+</option>
+                <option>IG Reels</option>
+                <option>FB + IG Feed</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-2.5 right-2.5 h-3.5 w-3.5 text-slate-400" />
+            </div>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -91,7 +142,7 @@ export default function AdSetsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredAdSets.map((set) => (
+              {visibleAdSets.map((set) => (
                 <tr key={set.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold">
                     <Link
@@ -102,7 +153,12 @@ export default function AdSetsPage() {
                     </Link>
                   </td>
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">
-                    {set.campaignName}
+                    <Link
+                      href={`/campaigns/${set.campaignId}`}
+                      className="hover:text-[#1456db] hover:underline"
+                    >
+                      {set.campaignName}
+                    </Link>
                   </td>
                   <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">
                     {set.clientName}
@@ -123,18 +179,25 @@ export default function AdSetsPage() {
                   </td>
                 </tr>
               ))}
+              {visibleAdSets.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No ad sets match your search or placement filter.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>
 
-        <PaginationBar total={filteredAdSets.length} />
+        <PaginationBar total={visibleAdSets.length} />
       </div>
 
       {modalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -180,7 +243,7 @@ export default function AdSetsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Audience
+                    Audience Segment
                   </label>
                   <input
                     value={audience}
@@ -190,28 +253,64 @@ export default function AdSetsPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Daily Budget (₹)
+                    Age Range
                   </label>
                   <input
-                    value={dailyBudget}
-                    onChange={(e) => setDailyBudget(e.target.value)}
+                    value={ageRange}
+                    onChange={(e) => setAgeRange(e.target.value)}
                     className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   />
                 </div>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Placement
+                  Locations
                 </label>
-                <select
-                  value={placement}
-                  onChange={(e) => setPlacement(e.target.value)}
+                <input
+                  value={locations}
+                  onChange={(e) => setLocations(e.target.value)}
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                >
-                  <option>Advantage+</option>
-                  <option>IG Reels</option>
-                  <option>FB + IG Feed</option>
-                </select>
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Placement
+                  </label>
+                  <select
+                    value={placement}
+                    onChange={(e) => setPlacement(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                  >
+                    <option>Advantage+</option>
+                    <option>IG Reels</option>
+                    <option>FB + IG Feed</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Opt. Goal
+                  </label>
+                  <select
+                    value={optimizationGoal}
+                    onChange={(e) => setOptimizationGoal(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                  >
+                    <option>Leads</option>
+                    <option>Sales</option>
+                    <option>Conversions</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Daily Budget (₹)
+                  </label>
+                  <input
+                    value={dailyBudget}
+                    onChange={(e) => setDailyBudget(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs tabular-nums text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                  />
+                </div>
               </div>
             </div>
             <div className="mt-5 flex justify-end gap-2">
