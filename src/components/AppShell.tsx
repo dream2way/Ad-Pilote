@@ -217,7 +217,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ["/settings/integrations", ["Account", "Integration Settings"]],
       ["/settings/notifications", ["Account", "Notification Settings"]],
       ["/settings", ["Account", "Workspace Settings"]],
-      ["/security", ["Account", "Security & Logs"]],
+      ["/security/logs", ["Account", "Activity Logs"]],
+      ["/security", ["Account", "Security Settings"]],
     ];
 
     if (pathname.startsWith("/clients/") && pathname.endsWith("/workspace")) {

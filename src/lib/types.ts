@@ -319,6 +319,7 @@ export interface SecurityLog {
   timestamp: string;
   actor: string;
   event: string;
+  scope?: string;
   ipAddress: string;
   severity: "Info" | "Warning" | "Critical";
 }
