@@ -27,7 +27,7 @@ yarn-error.log*
 .env*
 
 # local design mockup screenshots
-/*.png
+/docs/*.png
 
 # typescript
 *.tsbuildinfo
