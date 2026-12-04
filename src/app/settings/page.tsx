@@ -1,36 +1,59 @@
 "use client";
 
 import React, { useState } from "react";
-import { RotateCcw, Save } from "lucide-react";
+import Link from "next/link";
+import { Bell, Network } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 
-export default function SettingsPage() {
-  const { selectedAgency, setSelectedAgency, theme, toggleTheme, resetDemoData, showToast } =
-    useAdPilot();
+export default function WorkspaceSettingsPage() {
+  const { selectedAgency, setSelectedAgency, showToast } = useAdPilot();
 
-  const [agencyName, setAgencyName] = useState(selectedAgency);
-  const [ownerEmail, setOwnerEmail] = useState("aarav@dream2way.in");
-  const [timezone, setTimezone] = useState("Asia/Kolkata (IST +05:30)");
+  const [organizationName, setOrganizationName] = useState(selectedAgency);
   const [currency, setCurrency] = useState("INR (₹) — Indian Rupee");
+  const [timezone, setTimezone] = useState("Asia/Kolkata (IST +05:30)");
+  const [safetyMode, setSafetyMode] = useState("Recommend (Approval Required)");
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    setSelectedAgency(agencyName);
-    showToast("Workspace settings saved");
+    setSelectedAgency(organizationName.trim() || selectedAgency);
+    showToast(
+      "Workspace settings saved",
+      `${organizationName.trim() || selectedAgency} · ${currency.split(" ")[0]} · ${safetyMode}`
+    );
   };
 
   return (
     <div className="space-y-5">
       <PrototypeBanner />
 
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Workspace Settings
-        </h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Configure agency defaults, appearance, reporting timezone, and prototype state.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Workspace Settings
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Configure organization name, Dream2Way Digital branding, default currency (INR), and
+            timezone.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/settings/integrations"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Network className="h-3.5 w-3.5" />
+            <span>Integration Settings</span>
+          </Link>
+          <Link
+            href="/settings/notifications"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Bell className="h-3.5 w-3.5" />
+            <span>Notification Settings</span>
+          </Link>
+        </div>
       </div>
 
       <form
@@ -40,29 +63,33 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Agency Name
+              Organization Name
             </label>
             <input
-              value={agencyName}
-              onChange={(e) => setAgencyName(e.target.value)}
+              value={organizationName}
+              onChange={(e) => setOrganizationName(e.target.value)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Agency Owner Email
+              Default Currency
             </label>
-            <input
-              value={ownerEmail}
-              onChange={(e) => setOwnerEmail(e.target.value)}
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-            />
+            >
+              <option>INR (₹) — Indian Rupee</option>
+              <option>USD ($) — US Dollar</option>
+              <option>EUR (€) — Euro</option>
+            </select>
           </div>
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Default Timezone
+              Timezone
             </label>
             <select
               value={timezone}
@@ -77,53 +104,26 @@ export default function SettingsPage() {
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Default Currency
+              Default Automation Safety Mode
             </label>
             <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
+              value={safetyMode}
+              onChange={(e) => setSafetyMode(e.target.value)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             >
-              <option>INR (₹) — Indian Rupee</option>
-              <option>USD ($) — US Dollar</option>
+              <option>Recommend (Approval Required)</option>
+              <option>Observe (Read-Only)</option>
+              <option>Execute (Auto-Apply)</option>
             </select>
           </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
-          <div>
-            <div className="text-xs font-semibold text-slate-900 dark:text-white">
-              Appearance Theme ({theme === "light" ? "Light Mode" : "Dark Mode"})
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              Switch between light and dark surface contrast.
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            Toggle {theme === "light" ? "Dark" : "Light"}
-          </button>
-        </div>
-
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={resetDemoData}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset Prototype Demo Data</span>
-          </button>
-
+        <div className="mt-5 flex justify-end">
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1456db] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+            className="inline-flex h-9 items-center rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
           >
-            <Save className="h-3.5 w-3.5" />
-            <span>Save Settings</span>
+            Save Workspace Settings
           </button>
         </div>
       </form>

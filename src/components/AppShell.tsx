@@ -210,8 +210,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ["/team", ["Business Management", "Team Members"]],
       ["/media-library", ["Business Management", "Media Library"]],
       ["/notifications", ["Business Management", "Notifications Center"]],
+      ["/billing/plans", ["Account", "Subscription Plans"]],
+      ["/billing/history", ["Account", "Payment History"]],
       ["/billing", ["Account", "Billing & Plans"]],
-      ["/settings", ["Account", "Settings"]],
+      ["/settings/profile", ["Account", "User Profile"]],
+      ["/settings/integrations", ["Account", "Integration Settings"]],
+      ["/settings/notifications", ["Account", "Notification Settings"]],
+      ["/settings", ["Account", "Workspace Settings"]],
       ["/security", ["Account", "Security & Logs"]],
     ];
 
@@ -581,7 +586,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {/* User Profile */}
             <Link
-              href="/settings"
+              href="/settings/profile"
               className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 transition hover:bg-slate-100/80 dark:hover:bg-slate-800"
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1456db] text-xs font-bold text-white">

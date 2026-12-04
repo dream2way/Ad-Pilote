@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Network } from "lucide-react";
+import { Check, Network } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { cn } from "@/lib/format";
@@ -63,12 +63,16 @@ export default function IntegrationSettingsPage() {
               Refresh campaign metrics every 15 minutes
             </div>
           </div>
-          <CheckCircle2
+          <span
             className={cn(
-              "h-5 w-5 shrink-0",
-              autoSync ? "text-[#1456db]" : "text-slate-300 dark:text-slate-600"
+              "flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition",
+              autoSync
+                ? "bg-[#1456db] text-white"
+                : "border border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900"
             )}
-          />
+          >
+            {autoSync ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : null}
+          </span>
         </button>
 
         <button
@@ -84,12 +88,16 @@ export default function IntegrationSettingsPage() {
               Push new leads to CRM immediately
             </div>
           </div>
-          <CheckCircle2
+          <span
             className={cn(
-              "h-5 w-5 shrink-0",
-              instantWebhook ? "text-[#1456db]" : "text-slate-300 dark:text-slate-600"
+              "flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition",
+              instantWebhook
+                ? "bg-[#1456db] text-white"
+                : "border border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900"
             )}
-          />
+          >
+            {instantWebhook ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : null}
+          </span>
         </button>
 
         <div className="flex justify-end pt-2">

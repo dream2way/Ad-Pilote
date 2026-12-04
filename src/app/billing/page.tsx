@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { CheckCircle2, CreditCard, Download } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
@@ -29,14 +30,13 @@ export default function BillingPlansPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => showToast("Plan upgrade requested", "Enterprise tier inquiry logged in Prototype Mode.")}
+        <Link
+          href="/billing/plans"
           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
         >
           <CreditCard className="h-3.5 w-3.5" />
           <span>Upgrade Plan</span>
-        </button>
+        </Link>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -91,10 +91,16 @@ export default function BillingPlansPage() {
       </div>
 
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-100 p-5 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-100 p-5 dark:border-slate-800">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
             Invoice History
           </h2>
+          <Link
+            href="/billing/history"
+            className="text-xs font-semibold text-[#1456db] hover:underline dark:text-blue-400"
+          >
+            View All Invoices →
+          </Link>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-left text-xs">
