@@ -68,6 +68,11 @@ const AUTO_STATUS_MAP: Record<string, { variant: BadgeVariant; dot?: string }> =
   Read: { variant: "slate" },
   Operational: { variant: "green" },
   Normal: { variant: "blue" },
+  "Agency Suite": { variant: "blue" },
+  "Pro Tier": { variant: "green" },
+  Suspended: { variant: "red" },
+  Trialing: { variant: "blue" },
+  "Past Due": { variant: "red" },
 };
 
 export function StatusBadge({

@@ -219,6 +219,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ["/settings", ["Account", "Workspace Settings"]],
       ["/security/logs", ["Account", "Activity Logs"]],
       ["/security", ["Account", "Security Settings"]],
+      ["/admin/api-usage", ["Platform Admin", "API Usage Monitoring"]],
+      ["/admin/subscriptions", ["Platform Admin", "Subscription Management"]],
+      ["/admin/users", ["Platform Admin", "User Management"]],
+      ["/admin/organizations", ["Platform Admin", "Organization Management"]],
       ["/admin", ["Platform Admin", "Admin Dashboard"]],
     ];
 
