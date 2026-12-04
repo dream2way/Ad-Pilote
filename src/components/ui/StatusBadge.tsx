@@ -66,6 +66,8 @@ const AUTO_STATUS_MAP: Record<string, { variant: BadgeVariant; dot?: string }> =
   Unread: { variant: "blue" },
   "Action Needed": { variant: "red" },
   Read: { variant: "slate" },
+  Operational: { variant: "green" },
+  Normal: { variant: "blue" },
 };
 
 export function StatusBadge({

@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Briefcase, Megaphone, Search, Sparkles, UserCheck, Wallet, Workflow, X } from "lucide-react";
+import { Briefcase, Megaphone, Search, Shield, Sparkles, UserCheck, Wallet, Workflow, X } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 
 export function CommandPalette() {
@@ -25,6 +25,7 @@ export function CommandPalette() {
       { id: "p-new-camp", category: "Quick Action", title: "Create Campaign Wizard", subtitle: "5-step Meta campaign builder", href: "/campaigns/new", icon: Megaphone },
       { id: "p-ai", category: "Quick Action", title: "AdPilot AI Assistant", subtitle: "Chat with AI performance analyst", href: "/ai-assistant", icon: Sparkles },
       { id: "p-kanban", category: "Quick Action", title: "Lead Kanban Board", subtitle: "Drag/move leads across stages", href: "/leads/kanban", icon: UserCheck },
+      { id: "p-admin", category: "Pages", title: "Platform Admin Dashboard", subtitle: "Super-admin console & platform metrics", href: "/admin", icon: Shield },
       ...clients.map((c) => ({
         id: `c-${c.id}`,
         category: "Clients",

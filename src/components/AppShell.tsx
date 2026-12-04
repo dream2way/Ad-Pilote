@@ -219,6 +219,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ["/settings", ["Account", "Workspace Settings"]],
       ["/security/logs", ["Account", "Activity Logs"]],
       ["/security", ["Account", "Security Settings"]],
+      ["/admin", ["Platform Admin", "Admin Dashboard"]],
     ];
 
     if (pathname.startsWith("/clients/") && pathname.endsWith("/workspace")) {
