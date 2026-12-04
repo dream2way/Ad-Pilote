@@ -524,20 +524,26 @@ export default function OverviewPage() {
 
           <ul className="space-y-4">
             {notifications.map((item) => {
-              const Icon =
-                item.category === "Lead Form"
-                  ? Users
-                  : item.category === "Automation"
-                    ? Zap
-                    : item.category === "Team"
-                      ? Bot
-                      : Activity;
-              const badgeStyle =
-                item.category === "Lead Form"
-                  ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400"
-                  : item.category === "Automation"
-                    ? "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400"
-                    : "bg-blue-50 text-[#1456db] dark:bg-blue-950/60 dark:text-blue-400";
+              const categoryMeta = {
+                "New Leads": {
+                  icon: Users,
+                  style: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
+                },
+                "Budget Alert": {
+                  icon: Zap,
+                  style: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
+                },
+                "AI Insight": {
+                  icon: Bot,
+                  style: "bg-orange-50 text-orange-600 dark:bg-orange-950/60 dark:text-orange-400",
+                },
+                Integration: {
+                  icon: Activity,
+                  style: "bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400",
+                },
+              }[item.category];
+              const Icon = categoryMeta.icon;
+              const badgeStyle = categoryMeta.style;
 
               return (
                 <li key={item.id}>

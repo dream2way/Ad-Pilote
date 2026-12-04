@@ -209,7 +209,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ["/team/roles", ["Business Management", "Role & Permission Management"]],
       ["/team", ["Business Management", "Team Members"]],
       ["/media-library", ["Business Management", "Media Library"]],
-      ["/notifications", ["Business Management", "Notifications"]],
+      ["/notifications", ["Business Management", "Notifications Center"]],
       ["/billing", ["Account", "Billing & Plans"]],
       ["/settings", ["Account", "Settings"]],
       ["/security", ["Account", "Security & Logs"]],

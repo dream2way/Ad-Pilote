@@ -59,6 +59,13 @@ const AUTO_STATUS_MAP: Record<string, { variant: BadgeVariant; dot?: string }> =
   Invited: { variant: "blue" },
   Info: { variant: "blue" },
   Warning: { variant: "amber" },
+  "New Leads": { variant: "green" },
+  "Budget Alert": { variant: "amber" },
+  "AI Insight": { variant: "peach" },
+  Integration: { variant: "red" },
+  Unread: { variant: "blue" },
+  "Action Needed": { variant: "red" },
+  Read: { variant: "slate" },
 };
 
 export function StatusBadge({

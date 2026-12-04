@@ -306,9 +306,11 @@ export interface AppNotification {
   id: string;
   title: string;
   description: string;
-  category: "Lead Form" | "Automation" | "Team" | "Integration";
+  category: "New Leads" | "Budget Alert" | "AI Insight" | "Integration";
+  client?: string;
   timeAgo: string;
   read: boolean;
+  statusLabel?: "Unread" | "Action Needed";
   href: string;
 }
 
