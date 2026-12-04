@@ -73,6 +73,7 @@ const AUTO_STATUS_MAP: Record<string, { variant: BadgeVariant; dot?: string }> =
   Suspended: { variant: "red" },
   Trialing: { variant: "blue" },
   "Past Due": { variant: "red" },
+  Audit: { variant: "slate" },
 };
 
 export function StatusBadge({
