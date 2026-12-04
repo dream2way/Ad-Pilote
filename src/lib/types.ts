@@ -140,6 +140,14 @@ export interface MediaAsset {
   ctr: number;
   size: string;
   uploadedAt: string;
+  dimensions?: string;
+  version?: number;
+  activeAdsCount?: number;
+  usedInAdId?: string;
+  usedInAdName?: string;
+  campaignName?: string;
+  cpl?: number;
+  performanceLabel?: string;
 }
 
 export interface AIRecommendation {

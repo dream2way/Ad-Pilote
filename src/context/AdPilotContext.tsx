@@ -238,6 +238,7 @@ interface AdPilotContextValue extends PersistedState {
   updateAd: (id: string, patch: Partial<AdCreative>) => void;
   toggleAdStatus: (id: string) => void;
   addMediaAsset: (asset: Omit<MediaAsset, "id" | "uploadedAt">) => MediaAsset;
+  deleteMediaAsset: (id: string) => void;
   applyRecommendation: (id: string) => void;
   dismissRecommendation: (id: string) => void;
   refreshRecommendations: () => void;
@@ -870,8 +871,29 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         ...prev.securityLogs,
       ],
     }));
-    showToast("Asset uploaded", `${created.filename} added to Creative Library.`);
+    showToast("Asset uploaded", `${created.filename} added to Media Library.`);
     return created;
+  };
+
+  const deleteMediaAsset: AdPilotContextValue["deleteMediaAsset"] = (id) => {
+    const existing = state.mediaAssets.find((m) => m.id === id);
+    if (!existing) return;
+    setState((prev) => ({
+      ...prev,
+      mediaAssets: prev.mediaAssets.filter((m) => m.id !== id),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Aarav Sharma",
+          event: `Deleted media asset ${existing.filename} from ${existing.clientName}`,
+          ipAddress: "103.21.124.18",
+          severity: "Warning",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Asset deleted", `${existing.filename} removed from Media Library.`);
   };
 
   const applyRecommendation = (id: string) => {
@@ -1813,6 +1835,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         updateAd,
         toggleAdStatus,
         addMediaAsset,
+        deleteMediaAsset,
         applyRecommendation,
         dismissRecommendation,
         refreshRecommendations,

@@ -245,6 +245,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (pathname.startsWith("/team/") && !["/team/invite", "/team/roles"].includes(pathname)) {
       return ["Business Management", "Team Member Details"];
     }
+    if (pathname.startsWith("/media-library/")) {
+      return ["Business Management", "Media Asset Details"];
+    }
 
     for (const [prefix, crumbs] of map) {
       if (prefix === "/" && pathname === "/") return crumbs;
