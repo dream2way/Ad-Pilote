@@ -156,6 +156,7 @@ export default function AddNewClientPage() {
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             >
               <option>Retail &amp; D2C</option>
+              <option>Marketing</option>
               <option>Consumer Electronics</option>
               <option>Health &amp; Fitness</option>
               <option>Real Estate</option>
