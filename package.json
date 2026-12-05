@@ -13,6 +13,7 @@
   "dependencies": {
     "@base-ui/react": "latest",
     "clsx": "latest",
+    "firebase": "^13.4.0",
     "lucide-react": "latest",
     "next": "latest",
     "react": "latest",

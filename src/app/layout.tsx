@@ -5,6 +5,7 @@ import { AdPilotProvider } from "@/context/AdPilotContext";
 import { AppShell } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ToastContainer } from "@/components/ToastContainer";
+import { FirebaseAnalytics } from "@/components/FirebaseAnalytics";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -27,6 +28,7 @@ export default function RootLayout({
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <body className="font-sans antialiased">
         <AdPilotProvider>
+          <FirebaseAnalytics />
           <AppShell>{children}</AppShell>
           <CommandPalette />
           <ToastContainer />
