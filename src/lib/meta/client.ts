@@ -311,7 +311,7 @@ function mapRawAdAccount(raw: RawAdAccount): DiscoveredMetaAccount {
   return {
     id: raw.id.startsWith("act_") ? raw.id : `act_${raw.account_id ?? raw.id}`,
     name: raw.name?.trim() || `Ad Account ${raw.account_id ?? raw.id}`,
-    businessPortfolio: raw.business?.name?.trim() || "Personal / Direct Ad Account",
+    businessPortfolio: raw.business?.name?.trim() || "Meta Ads Portfolio",
     currency: formatMetaCurrency(raw.currency),
     timezone: raw.timezone_name || "UTC",
     spend30d: Number.isFinite(spend30d) ? spend30d : 0,
@@ -329,7 +329,7 @@ export async function fetchMetaDiscovery(accessToken: string): Promise<{
 }> {
   const [accountsRes, pagesRes] = await Promise.all([
     graphGet<{ data?: RawAdAccount[] }>(
-      "me/adaccounts?fields=id,account_id,name,currency,timezone_name,account_status,spend_cap,business{id,name},insights.date_preset(last_30d){spend}&limit=50",
+      "me/adaccounts?fields=id,account_id,name,currency,timezone_name,account_status,spend_cap,insights.date_preset(last_30d){spend}&limit=50",
       accessToken
     ),
     graphGet<{ data?: RawPage[] }>(
@@ -364,7 +364,7 @@ export async function fetchMetaAccountById(
   const cleanId = `act_${cleaned}`;
   const [rawAccount, pagesRes] = await Promise.all([
     graphGet<RawAdAccount>(
-      `${cleanId}?fields=id,account_id,name,currency,timezone_name,account_status,spend_cap,business{id,name},insights.date_preset(last_30d){spend}`,
+      `${cleanId}?fields=id,account_id,name,currency,timezone_name,account_status,spend_cap,insights.date_preset(last_30d){spend}`,
       accessToken
     ),
     graphGet<{ data?: RawPage[] }>(
