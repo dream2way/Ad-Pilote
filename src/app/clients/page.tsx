@@ -134,7 +134,7 @@ export default function ClientsOverviewPage() {
                 >
                   <td className="px-5 py-3.5 font-semibold">
                     <Link
-                      href={`/clients/${client.id}`}
+                      href={`/clients/detail?id=${client.id}`}
                       className="text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       {client.name}
@@ -161,7 +161,7 @@ export default function ClientsOverviewPage() {
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <Link
-                      href={`/clients/${client.id}/workspace`}
+                      href={`/clients/workspace?id=${client.id}`}
                       className="text-xs font-semibold text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       Open

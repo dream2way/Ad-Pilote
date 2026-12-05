@@ -4,9 +4,11 @@ import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Briefcase, Megaphone, Search, Shield, Sparkles, UserCheck, Wallet, Workflow, X } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { useAuth } from "@/context/AuthContext";
 
 export function CommandPalette() {
   const router = useRouter();
+  const { authRequired, user } = useAuth();
   const { commandOpen, setCommandOpen, clients, campaigns, adAccounts, leads, automationRules } =
     useAdPilot();
   const [query, setQuery] = useState("");
@@ -31,7 +33,7 @@ export function CommandPalette() {
         category: "Clients",
         title: c.name,
         subtitle: `${c.legalName} · ${c.status}`,
-        href: `/clients/${c.id}/workspace`,
+        href: `/clients/workspace?id=${c.id}`,
         icon: Briefcase,
       })),
       ...campaigns.map((c) => ({
@@ -39,7 +41,7 @@ export function CommandPalette() {
         category: "Campaigns",
         title: c.name,
         subtitle: `${c.clientName} · ${c.objective} · ${c.status}`,
-        href: `/campaigns/${c.id}`,
+        href: `/campaigns/detail?id=${c.id}`,
         icon: Megaphone,
       })),
       ...adAccounts.map((a) => ({
@@ -47,7 +49,7 @@ export function CommandPalette() {
         category: "Ad Accounts",
         title: `${a.name} (${a.id})`,
         subtitle: `${a.clientName} · ${a.permissionStatus}`,
-        href: `/ad-accounts/${a.id}`,
+        href: `/ad-accounts/detail?id=${a.id}`,
         icon: Wallet,
       })),
       ...leads.map((l) => ({
@@ -55,7 +57,7 @@ export function CommandPalette() {
         category: "Leads",
         title: l.name,
         subtitle: `${l.clientName} · ${l.status} · ${l.phone}`,
-        href: `/leads/${l.id}`,
+        href: `/leads/detail?id=${l.id}`,
         icon: UserCheck,
       })),
       ...automationRules.map((r) => ({
@@ -63,7 +65,7 @@ export function CommandPalette() {
         category: "Automation",
         title: r.name,
         subtitle: `${r.trigger} · ${r.safetyMode}`,
-        href: `/automation/builder/${r.id}`,
+        href: `/automation/builder?id=${r.id}`,
         icon: Workflow,
       })),
     ];
@@ -79,7 +81,7 @@ export function CommandPalette() {
       .slice(0, 12);
   }, [query, clients, campaigns, adAccounts, leads, automationRules]);
 
-  if (!commandOpen) return null;
+  if (!commandOpen || (authRequired && !user)) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-4 pt-20 backdrop-blur-[2px]">

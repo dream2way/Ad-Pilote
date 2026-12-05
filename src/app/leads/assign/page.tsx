@@ -68,7 +68,7 @@ export default function LeadAssignmentPage() {
                   <tr key={lead.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-5 py-3.5 font-semibold">
                       <Link
-                        href={`/leads/${lead.id}`}
+                        href={`/leads/detail?id=${lead.id}`}
                         className="text-[#1456db] hover:underline dark:text-blue-400"
                       >
                         {lead.name}

@@ -156,7 +156,7 @@ export default function CreateCampaignWizardPage() {
       cta,
     });
 
-    router.push(`/campaigns/${campaign.id}`);
+    router.push(`/campaigns/detail?id=${campaign.id}`);
   };
 
   return (

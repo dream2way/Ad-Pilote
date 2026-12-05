@@ -30,7 +30,7 @@ export default function AddNewLeadPage() {
       email: email.trim(),
       clientId,
     });
-    router.push(`/leads/${created.id}`);
+    router.push(`/leads/detail?id=${created.id}`);
   };
 
   return (

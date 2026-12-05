@@ -146,7 +146,7 @@ export default function MediaLibraryPage() {
         {filteredMediaAssets.map((asset) => (
           <Link
             key={asset.id}
-            href={`/media-library/${asset.id}`}
+            href={`/media-library/detail?id=${asset.id}`}
             className="group flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
           >
             <div>

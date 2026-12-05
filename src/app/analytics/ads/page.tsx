@@ -127,7 +127,7 @@ export default function AdAnalyticsPage() {
                   <tr key={ad.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
                       <Link
-                        href={`/ads/${ad.id}`}
+                        href={`/ads/detail?id=${ad.id}`}
                         className="hover:text-[#1456db] hover:underline dark:hover:text-blue-400"
                       >
                         {ad.name}

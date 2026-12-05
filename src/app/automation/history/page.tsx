@@ -64,12 +64,12 @@ export default function AutomationHistoryPage() {
 
   const getRuleHref = (ruleName: string) => {
     const matched = automationRules.find((r) => r.name === ruleName);
-    return matched ? `/automation/builder/${matched.id}` : null;
+    return matched ? `/automation/builder?id=${matched.id}` : null;
   };
 
   const getTargetHref = (targetName: string) => {
     const matchedCampaign = campaigns.find((c) => c.name === targetName);
-    if (matchedCampaign) return `/campaigns/${matchedCampaign.id}`;
+    if (matchedCampaign) return `/campaigns/detail?id=${matchedCampaign.id}`;
     if (targetName === "Old Promo Account") return "/ad-accounts/act_110294812";
     return null;
   };

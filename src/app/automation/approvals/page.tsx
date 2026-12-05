@@ -103,7 +103,7 @@ export default function PendingApprovalsPage() {
                 <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold">
                     <Link
-                      href={`/automation/builder/${item.ruleId}`}
+                      href={`/automation/builder?id=${item.ruleId}`}
                       className="text-slate-900 hover:text-[#1456db] hover:underline dark:text-white dark:hover:text-blue-400"
                     >
                       {item.ruleName}
@@ -112,7 +112,7 @@ export default function PendingApprovalsPage() {
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">
                     {item.campaignId ? (
                       <Link
-                        href={`/campaigns/${item.campaignId}`}
+                        href={`/campaigns/detail?id=${item.campaignId}`}
                         className="hover:text-[#1456db] hover:underline dark:hover:text-blue-400"
                       >
                         {item.clientName}

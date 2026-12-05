@@ -117,7 +117,7 @@ export default function AdAccountsPage() {
                   </td>
                   <td className="px-3 py-3.5 font-semibold">
                     <Link
-                      href={`/ad-accounts/${acc.id}`}
+                      href={`/ad-accounts/detail?id=${acc.id}`}
                       className="text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       {acc.name}

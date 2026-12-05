@@ -146,7 +146,7 @@ export default function AdSetsPage() {
                 <tr key={set.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold">
                     <Link
-                      href={`/ad-sets/${set.id}`}
+                      href={`/ad-sets/detail?id=${set.id}`}
                       className="text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       {set.name}
@@ -154,7 +154,7 @@ export default function AdSetsPage() {
                   </td>
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">
                     <Link
-                      href={`/campaigns/${set.campaignId}`}
+                      href={`/campaigns/detail?id=${set.campaignId}`}
                       className="hover:text-[#1456db] hover:underline"
                     >
                       {set.campaignName}

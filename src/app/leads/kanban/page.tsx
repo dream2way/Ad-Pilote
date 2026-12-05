@@ -79,7 +79,7 @@ export default function LeadKanbanBoardPage() {
                       className="cursor-grab rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 transition hover:border-blue-300 active:cursor-grabbing dark:border-slate-700 dark:bg-slate-950/70"
                     >
                       <Link
-                        href={`/leads/${lead.id}`}
+                        href={`/leads/detail?id=${lead.id}`}
                         className="block text-xs font-semibold text-slate-900 hover:text-[#1456db] dark:text-white"
                       >
                         {lead.name}

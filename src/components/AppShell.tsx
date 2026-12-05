@@ -18,6 +18,7 @@ import {
   Layers,
   LayoutDashboard,
   Lightbulb,
+  LogOut,
   Menu,
   Megaphone,
   Moon,
@@ -34,6 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/format";
 
 interface NavItem {
@@ -52,6 +54,14 @@ interface NavGroup {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const {
+    authRequired,
+    user,
+    loading: authLoading,
+    isPlatformAdmin,
+    adminChecked,
+    signOutUser,
+  } = useAuth();
   const {
     clients,
     adAccounts,
@@ -75,6 +85,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useAdPilot();
 
   const [notifOpen, setNotifOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (authRequired && !authLoading && !user && pathname !== "/login") {
+      router.replace("/login");
+    }
+  }, [authRequired, authLoading, user, pathname, router]);
 
   const navGroups: NavGroup[] = [
     {
@@ -229,37 +245,51 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ["/admin", ["Platform Admin", "Admin Dashboard"]],
     ];
 
+    if (pathname.startsWith("/clients/workspace")) {
+      return ["Workspace", "Client Workspace Dashboard"];
+    }
+    if (pathname.startsWith("/clients/detail")) {
+      return ["Workspace", "Client Profile"];
+    }
     if (pathname.startsWith("/clients/") && pathname.endsWith("/workspace")) {
       return ["Workspace", "Client Workspace Dashboard"];
     }
     if (pathname.startsWith("/clients/") && pathname !== "/clients/new") {
       return ["Workspace", "Client Profile"];
     }
-    if (pathname.startsWith("/ad-accounts/")) {
+    if (pathname.startsWith("/ad-accounts/detail") || pathname.startsWith("/ad-accounts/")) {
       return ["Workspace", "Ad Account Details"];
     }
-    if (pathname.startsWith("/campaigns/") && pathname.endsWith("/edit")) {
+    if (pathname.startsWith("/campaigns/edit") || (pathname.startsWith("/campaigns/") && pathname.endsWith("/edit"))) {
       return ["Advertising", "Edit Campaign"];
     }
-    if (pathname.startsWith("/campaigns/") && pathname !== "/campaigns/new") {
+    if (pathname.startsWith("/campaigns/detail") || (pathname.startsWith("/campaigns/") && pathname !== "/campaigns/new")) {
       return ["Advertising", "Campaign Details"];
     }
-    if (pathname.startsWith("/ad-sets/")) {
+    if (pathname.startsWith("/ad-sets/detail") || pathname.startsWith("/ad-sets/")) {
       return ["Advertising", "Ad Set Details"];
     }
     if (
-      pathname.startsWith("/ads/") &&
-      !["/ads/new", "/ads/preview", "/ads/library"].includes(pathname)
+      pathname.startsWith("/ads/detail") ||
+      (pathname.startsWith("/ads/") &&
+        !["/ads/new", "/ads/preview", "/ads/library"].includes(pathname))
     ) {
       return ["Advertising", "Ad Details"];
     }
-    if (pathname.startsWith("/leads/") && !["/leads/kanban", "/leads/table", "/leads/assign", "/leads/follow-ups", "/leads/new"].includes(pathname)) {
+    if (
+      pathname.startsWith("/leads/detail") ||
+      (pathname.startsWith("/leads/") &&
+        !["/leads/kanban", "/leads/table", "/leads/assign", "/leads/follow-ups", "/leads/new"].includes(pathname))
+    ) {
       return ["Business Management", "Lead Details"];
     }
-    if (pathname.startsWith("/team/") && !["/team/invite", "/team/roles"].includes(pathname)) {
+    if (
+      pathname.startsWith("/team/detail") ||
+      (pathname.startsWith("/team/") && !["/team/invite", "/team/roles"].includes(pathname))
+    ) {
       return ["Business Management", "Team Member Details"];
     }
-    if (pathname.startsWith("/media-library/")) {
+    if (pathname.startsWith("/media-library/detail") || pathname.startsWith("/media-library/")) {
       return ["Business Management", "Media Asset Details"];
     }
 
@@ -353,6 +383,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
     </div>
   );
+
+  if (pathname === "/login") {
+    return <>{children}</>;
+  }
+
+  if (authRequired && (authLoading || !user)) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f8fafc] px-4 text-center dark:bg-[#090d16]">
+        <div className="flex h-10 w-10 animate-pulse items-center justify-center rounded-xl bg-[#1456db] text-sm font-bold text-white">
+          AP
+        </div>
+        <p className="mt-3 text-xs font-medium text-slate-500 dark:text-slate-400">
+          {authLoading ? "Verifying session..." : "Redirecting to sign in..."}
+        </p>
+      </div>
+    );
+  }
+
+  const isAdminRoute = pathname.startsWith("/admin");
+  const displayName = user?.displayName?.trim() || user?.email || selectedAgency;
+  const displayInitials =
+    displayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() ?? "")
+      .join("") || "AP";
 
   return (
     <div className="flex min-h-screen bg-[#f8fafc] text-slate-900 dark:bg-[#090d16] dark:text-slate-100">
@@ -603,27 +660,61 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 transition hover:bg-slate-100/80 dark:hover:bg-slate-800"
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1456db] text-xs font-bold text-white">
-                {selectedAgency
-                  .split(/\s+/)
-                  .filter(Boolean)
-                  .slice(0, 2)
-                  .map((p) => p[0]?.toUpperCase() ?? "")
-                  .join("") || "AD"}
+                {displayInitials}
               </div>
               <div className="hidden leading-tight sm:block">
                 <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                  {selectedAgency}
+                  {displayName}
                 </div>
                 <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                  Workspace Owner
+                  {user?.email ?? "Workspace Owner"}
                 </div>
               </div>
             </Link>
+
+            {user ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void signOutUser().then(() => router.replace("/login"));
+                }}
+                title="Sign out"
+                aria-label="Sign out"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
         </header>
 
         {/* Page Body */}
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 lg:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 lg:p-6">
+          {isAdminRoute && authRequired && !adminChecked ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+              Checking platform administrator access...
+            </div>
+          ) : isAdminRoute && authRequired && adminChecked && !isPlatformAdmin ? (
+            <div className="mx-auto max-w-lg rounded-xl border border-rose-200 bg-white p-6 text-center shadow-xs dark:border-rose-900/60 dark:bg-slate-900">
+              <Shield className="mx-auto h-8 w-8 text-rose-500" />
+              <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-white">
+                Platform Admin Access Restricted
+              </h1>
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                Signed in as <strong>{user?.email}</strong>. Platform administrator routes require
+                authorization in <code>platformAdmins/{user?.uid}</code> in Cloud Firestore.
+              </p>
+              <Link
+                href="/"
+                className="mt-4 inline-flex h-9 items-center rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+              >
+                Return to Workspace
+              </Link>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
       </div>
     </div>
   );

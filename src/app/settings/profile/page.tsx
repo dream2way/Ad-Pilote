@@ -4,13 +4,18 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Shield } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { useAuth } from "@/context/AuthContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 
 export default function UserProfilePage() {
   const { selectedAgency, showToast } = useAdPilot();
+  const { user, updateUserDisplayName } = useAuth();
 
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [fullNameDraft, setFullNameDraft] = useState<string | null>(null);
+  const [emailDraft, setEmailDraft] = useState<string | null>(null);
+
+  const fullName = fullNameDraft ?? user?.displayName ?? "";
+  const email = emailDraft ?? user?.email ?? "";
 
   const initials = useMemo(() => {
     const parts = fullName.trim().split(/\s+/).filter(Boolean);
@@ -21,8 +26,11 @@ export default function UserProfilePage() {
       .join("");
   }, [fullName]);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (user) {
+      await updateUserDisplayName(fullName);
+    }
     showToast("Profile updated", `${fullName.trim() || "Workspace Owner"} · ${email.trim()}`);
   };
 
@@ -75,7 +83,7 @@ export default function UserProfilePage() {
             <input
               required
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              onChange={(e) => setFullNameDraft(e.target.value)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>
@@ -88,7 +96,7 @@ export default function UserProfilePage() {
               required
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => setEmailDraft(e.target.value)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>

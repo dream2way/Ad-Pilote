@@ -129,7 +129,7 @@ export default function AdsManagementPage() {
                 <tr key={ad.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold">
                     <Link
-                      href={`/ads/${ad.id}`}
+                      href={`/ads/detail?id=${ad.id}`}
                       className="text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       {ad.name}
@@ -137,7 +137,7 @@ export default function AdsManagementPage() {
                   </td>
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">
                     <Link
-                      href={`/ad-sets/${ad.adSetId}`}
+                      href={`/ad-sets/detail?id=${ad.adSetId}`}
                       className="hover:text-[#1456db] hover:underline"
                     >
                       {ad.adSetName}
@@ -145,7 +145,7 @@ export default function AdsManagementPage() {
                   </td>
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">
                     <Link
-                      href={`/campaigns/${ad.campaignId}`}
+                      href={`/campaigns/detail?id=${ad.campaignId}`}
                       className="hover:text-[#1456db] hover:underline"
                     >
                       {ad.campaignName}

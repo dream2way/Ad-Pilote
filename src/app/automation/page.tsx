@@ -151,7 +151,7 @@ function AutomationRulesContent() {
                 <tr key={rule.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold">
                     <Link
-                      href={`/automation/builder/${rule.id}`}
+                      href={`/automation/builder?id=${rule.id}`}
                       className="text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       {rule.name}
@@ -179,7 +179,7 @@ function AutomationRulesContent() {
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <Link
-                      href={`/automation/builder/${rule.id}`}
+                      href={`/automation/builder?id=${rule.id}`}
                       className="font-semibold text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       Edit Nodes

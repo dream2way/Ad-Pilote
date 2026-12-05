@@ -140,7 +140,7 @@ export default function BudgetAnalyticsPage() {
                 <tr key={row.clientId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
                     <Link
-                      href={`/clients/${row.clientId}`}
+                      href={`/clients/detail?id=${row.clientId}`}
                       className="hover:text-[#1456db] hover:underline dark:hover:text-blue-400"
                     >
                       {row.client}

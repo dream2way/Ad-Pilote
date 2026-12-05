@@ -37,7 +37,7 @@ export default function AddNewClientPage() {
       assignedTeam: "Workspace Owner",
       notes: notes.trim(),
     });
-    router.push(`/clients/${created.id}`);
+    router.push(`/clients/detail?id=${created.id}`);
   };
 
   return (

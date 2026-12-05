@@ -177,7 +177,7 @@ export default function CampaignsPage() {
                   <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-5 py-3.5 font-semibold">
                       <Link
-                        href={`/campaigns/${c.id}`}
+                        href={`/campaigns/detail?id=${c.id}`}
                         className="text-[#1456db] hover:underline dark:text-blue-400"
                       >
                         {c.name}
@@ -213,7 +213,7 @@ export default function CampaignsPage() {
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-3">
                         <Link
-                          href={`/campaigns/${c.id}/edit`}
+                          href={`/campaigns/edit?id=${c.id}`}
                           className="font-semibold text-[#1456db] hover:underline dark:text-blue-400"
                         >
                           Edit

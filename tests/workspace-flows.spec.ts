@@ -101,7 +101,7 @@ test.describe("AdPilot(e) Expanded Workspace Flows", () => {
     await page.locator("form input").first().fill("E2E Spend Guardrail");
     await page.getByRole("button", { name: /Continue to Workflow Builder/i }).click();
 
-    await expect(page).toHaveURL(/\/automation\/builder\//);
+    await expect(page).toHaveURL(/\/automation\/builder\?id=/);
     await expect(
       page.getByRole("heading", { name: /Workflow Builder — E2E Spend Guardrail/i })
     ).toBeVisible();
@@ -129,7 +129,7 @@ test.describe("AdPilot(e) Expanded Workspace Flows", () => {
     await page.getByPlaceholder("+91 98200 00000").fill("+91 98200 12345");
     await page.getByRole("button", { name: "Save Lead" }).click();
 
-    await expect(page).toHaveURL(/\/leads\//);
+    await expect(page).toHaveURL(/\/leads\/detail\?id=/);
     await expect(
       page.getByRole("heading", { name: /Priya Deshpande — Lead Profile/i })
     ).toBeVisible();

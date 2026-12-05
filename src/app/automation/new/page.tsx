@@ -43,7 +43,7 @@ export default function CreateAutomationWorkflowPage() {
       trigger: `${prefix} ${thresholdValue.trim() || "₹380"}`,
       safetyMode: mappedSafety,
     });
-    router.push(`/automation/builder/${created.id}`);
+    router.push(`/automation/builder?id=${created.id}`);
   };
 
   return (

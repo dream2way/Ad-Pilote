@@ -89,7 +89,7 @@ export default function TeamMembersPage() {
                 <tr key={member.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold">
                     <Link
-                      href={`/team/${member.id}`}
+                      href={`/team/detail?id=${member.id}`}
                       className="text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       {member.name}
@@ -109,7 +109,7 @@ export default function TeamMembersPage() {
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <Link
-                      href={`/team/${member.id}`}
+                      href={`/team/detail?id=${member.id}`}
                       className="font-semibold text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       Manage

@@ -1,0 +1,32 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Isolated per-user workspace document (clients, campaigns, leads, settings, etc.)
+    match /workspaces/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Per-user profile document; users cannot self-promote to platform admin
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.get('isPlatformAdmin', false) == false;
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.get('isPlatformAdmin', false) == resource.data.get('isPlatformAdmin', false);
+    }
+
+    // Platform Admin allowlist (managed only via Firebase Console / Admin SDK)
+    match /platformAdmins/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if false;
+    }
+
+    // Deny everything else by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

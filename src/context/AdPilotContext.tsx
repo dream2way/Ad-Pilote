@@ -1,6 +1,9 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { getFirebaseServices } from "@/lib/firebase/config";
+import { useAuth } from "@/context/AuthContext";
 import { formatINR } from "@/lib/format";
 import {
   INITIAL_AD_ACCOUNTS,
@@ -61,6 +64,7 @@ interface IntegrationSettings {
 }
 
 interface PersistedState {
+  selectedAgency?: string;
   clients: Client[];
   adAccounts: MetaAdAccount[];
   campaigns: Campaign[];
@@ -127,6 +131,10 @@ function subscribeState(listener: () => void) {
   return () => {
     stateListeners.delete(listener);
   };
+}
+
+function getStorageKey(uid?: string | null) {
+  return uid ? `${STORAGE_KEY}_${uid}` : STORAGE_KEY;
 }
 
 function getClientSnapshot(): PersistedState {
@@ -279,21 +287,146 @@ interface AdPilotContextValue extends PersistedState {
 const AdPilotContext = createContext<AdPilotContextValue | null>(null);
 
 export function AdPilotProvider({ children }: { children: React.ReactNode }) {
+  const { user, firebaseConfigured } = useAuth();
   const state = useSyncExternalStore(subscribeState, getClientSnapshot, getServerSnapshot);
   const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
+
+  const selectedAgency = state.selectedAgency ?? "AdPilot Workspace";
+  const firestoreHydratedUidRef = useRef<string | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const persistToFirestore = useCallback(
+    (uid: string, nextState: PersistedState) => {
+      const services = getFirebaseServices();
+      if (!services) return;
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = setTimeout(() => {
+        const cleanState = JSON.parse(JSON.stringify(nextState)) as PersistedState;
+        void setDoc(
+          doc(services.db, "workspaces", uid),
+          {
+            ownerUid: uid,
+            selectedAgency: cleanState.selectedAgency ?? "AdPilot Workspace",
+            state: cleanState,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ).catch(() => {
+          // Firestore offline/permission fallback remains cached in user-scoped localStorage
+        });
+      }, 250);
+    },
+    []
+  );
+
+  const setSelectedAgency = (agency: string) => {
+    setState((prev) => ({
+      ...prev,
+      selectedAgency: agency,
+    }));
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!firebaseConfigured) {
+      return;
+    }
+
+    if (!user) {
+      firestoreHydratedUidRef.current = null;
+      clientState = getInitialPersistedState();
+      stateListeners.forEach((l) => l());
+      return;
+    }
+
+    // Hydrate user-scoped local cache immediately, then sync authoritative state from Cloud Firestore
+    const uidKey = getStorageKey(user.uid);
+    try {
+      const cached = window.localStorage.getItem(uidKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as Partial<PersistedState>;
+        clientState = { ...getInitialPersistedState(), ...parsed };
+      } else {
+        clientState = getInitialPersistedState();
+      }
+    } catch {
+      clientState = getInitialPersistedState();
+    }
+    stateListeners.forEach((l) => l());
+
+    const services = getFirebaseServices();
+    if (!services) return;
+
+    void (async () => {
+      try {
+        const workspaceRef = doc(services.db, "workspaces", user.uid);
+        const snap = await getDoc(workspaceRef);
+        if (cancelled) return;
+
+        if (snap.exists()) {
+          const data = snap.data() as {
+            state?: Partial<PersistedState>;
+            selectedAgency?: string;
+          };
+          if (data.state) {
+            const merged: PersistedState = {
+              ...getInitialPersistedState(),
+              ...data.state,
+              selectedAgency: data.state.selectedAgency ?? data.selectedAgency ?? "AdPilot Workspace",
+            };
+            clientState = merged;
+            try {
+              window.localStorage.setItem(uidKey, JSON.stringify(merged));
+            } catch {
+              // Ignore storage quota errors
+            }
+            stateListeners.forEach((l) => l());
+          }
+        } else {
+          const initial = getClientSnapshot();
+          const cleanState = JSON.parse(JSON.stringify(initial)) as PersistedState;
+          await setDoc(
+            workspaceRef,
+            {
+              ownerUid: user.uid,
+              ownerEmail: user.email ?? "",
+              selectedAgency: cleanState.selectedAgency ?? "AdPilot Workspace",
+              state: cleanState,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+        firestoreHydratedUidRef.current = user.uid;
+      } catch {
+        // Keep local cache active if Firestore is temporarily unreachable
+        firestoreHydratedUidRef.current = user.uid;
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, firebaseConfigured]);
 
   const setState = (updater: (prev: PersistedState) => PersistedState) => {
     const next = updater(getClientSnapshot());
     clientState = next;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(getStorageKey(user?.uid), JSON.stringify(next));
     } catch {
       // Ignore quota errors
     }
     stateListeners.forEach((l) => l());
+    if (user && firestoreHydratedUidRef.current === user.uid) {
+      persistToFirestore(user.uid, next);
+    }
   };
 
-  const [selectedAgency, setSelectedAgency] = useState("AdPilot Workspace");
   const [selectedClientId, setSelectedClientId] = useState("all");
   const [selectedAccountId, setSelectedAccountId] = useState("all");
   const [dateRange, setDateRange] = useState("Last 30 Days (Nov 2 – Dec 1)");
@@ -420,7 +553,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     const created: Client = {
       ...input,
       id,
-      activeSince: "Dec 2026",
+      activeSince: new Date().toLocaleDateString("en-US", {
+        month: "short",
+        year: "numeric",
+      }),
       adAccountsCount: 0,
       totalSpend: 0,
       totalLeads: 0,

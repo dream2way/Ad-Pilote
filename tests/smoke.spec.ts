@@ -110,4 +110,30 @@ test.describe("AdPilot(e) Smoke & Core Flows", () => {
 
     await expect(page.getByRole("link", { name: /SVT_Launch_Smoke_Test\.mp4/ })).toBeVisible();
   });
+
+  test("renders Login page and persists newly created client across reload via static detail route", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await expect(page.getByRole("heading", { name: "AdPilot(e)" })).toBeVisible();
+    await expect(page.locator("form").getByRole("button", { name: "Sign In", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create Account", exact: true })).toBeVisible();
+
+    await page.goto("/clients/new");
+    await page.getByPlaceholder("e.g., Acme Retail", { exact: true }).fill("Acme Retail");
+    await page.locator("form input").nth(1).fill("Acme Retail Pvt Ltd");
+    await page.locator("form input").nth(2).fill("Rohan Kapoor");
+    await page.locator("form input[type='email']").fill("rohan@acmeretail.example");
+    await page.getByRole("button", { name: /Create Client/i }).click();
+
+    await expect(page).toHaveURL(/\/clients\/detail\?id=/);
+    await expect(
+      page.getByRole("heading", { name: /Acme Retail — Client Profile/i })
+    ).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: /Acme Retail — Client Profile/i })
+    ).toBeVisible();
+  });
 });

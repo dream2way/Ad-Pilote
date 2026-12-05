@@ -432,7 +432,7 @@ export default function OverviewPage() {
                     className="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                   >
                     <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                      <Link href={`/campaigns/${c.id}`} className="hover:text-[#1456db] hover:underline">
+                      <Link href={`/campaigns/detail?id=${c.id}`} className="hover:text-[#1456db] hover:underline">
                         {c.name}
                       </Link>
                     </td>

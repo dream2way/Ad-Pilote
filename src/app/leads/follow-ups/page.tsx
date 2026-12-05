@@ -89,7 +89,7 @@ export default function LeadFollowUpsPage() {
                 <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
                     <Link
-                      href={`/leads/${item.leadId}`}
+                      href={`/leads/detail?id=${item.leadId}`}
                       className="text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       {item.leadName}

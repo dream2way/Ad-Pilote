@@ -120,7 +120,7 @@ export default function AICampaignAnalysisPage() {
                 <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
                     <Link
-                      href={`/campaigns/${row.id}`}
+                      href={`/campaigns/detail?id=${row.id}`}
                       className="hover:text-[#1456db] hover:underline dark:hover:text-blue-400"
                     >
                       {row.campaign}
@@ -137,7 +137,7 @@ export default function AICampaignAnalysisPage() {
                   <td className="px-5 py-3.5 text-right">
                     {row.actionType === "inspect" ? (
                       <Link
-                        href={`/campaigns/${row.id}`}
+                        href={`/campaigns/detail?id=${row.id}`}
                         className="inline-flex rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
                         Inspect
