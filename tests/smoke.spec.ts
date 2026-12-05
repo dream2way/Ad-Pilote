@@ -135,5 +135,9 @@ test.describe("AdPilot(e) Smoke & Core Flows", () => {
     await expect(
       page.getByRole("heading", { name: /Acme Retail — Client Profile/i })
     ).toBeVisible();
+
+    await page.goto("/integrations/connect");
+    await expect(page.getByRole("heading", { name: "Connect Meta Account" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Continue with Facebook/i })).toBeVisible();
   });
 });

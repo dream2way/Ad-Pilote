@@ -4,6 +4,15 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
+import {
+  buildConnectedAssets,
+  fetchMetaCampaigns,
+  getEnvMetaAppId,
+  getMetaSessionToken,
+  saveMetaSessionToken,
+  type DiscoveredMetaAccount,
+  type DiscoveredMetaPage,
+} from "@/lib/meta/client";
 import { formatINR } from "@/lib/format";
 import {
   INITIAL_AD_ACCOUNTS,
@@ -61,6 +70,7 @@ interface IntegrationSettings {
   autoSyncInsights: boolean;
   instantLeadWebhook: boolean;
   webhookUrl: string;
+  metaAppId?: string;
 }
 
 interface PersistedState {
@@ -116,6 +126,7 @@ function getInitialPersistedState(): PersistedState {
       autoSyncInsights: true,
       instantLeadWebhook: true,
       webhookUrl: "",
+      metaAppId: getEnvMetaAppId(),
     },
     appliedDiagnosticIds: [],
   };
@@ -234,6 +245,12 @@ interface AdPilotContextValue extends PersistedState {
     adAccountLabel: string;
     clientId?: string;
   }) => void;
+  importMetaAdAccount: (payload: {
+    account: DiscoveredMetaAccount;
+    pages: DiscoveredMetaPage[];
+    clientId?: string;
+    accessToken?: string;
+  }) => Promise<void>;
   updateIntegrationSettings: (patch: Partial<IntegrationSettings>) => void;
   addCampaign: (campaign: Omit<Campaign, "id" | "spent" | "results" | "cpl" | "roas" | "frequency" | "cpm" | "cpc" | "ctr" | "impressions" | "reach" | "clicks">) => Campaign;
   updateCampaign: (id: string, patch: Partial<Campaign>) => void;
@@ -592,6 +609,63 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   };
 
   const syncAdAccount = (accountId: string) => {
+    const existingAccount = state.adAccounts.find((a) => a.id === accountId);
+    const sessionToken = getMetaSessionToken(user?.uid);
+
+    if (sessionToken && existingAccount) {
+      void (async () => {
+        try {
+          const syncedCampaigns = await fetchMetaCampaigns(
+            accountId,
+            existingAccount.clientId,
+            existingAccount.clientName,
+            sessionToken
+          );
+          const totalSpend = syncedCampaigns.reduce((sum, c) => sum + c.spent, 0);
+          setState((prev) => ({
+            ...prev,
+            adAccounts: prev.adAccounts.map((acc) =>
+              acc.id === accountId
+                ? {
+                    ...acc,
+                    lastSync: "Just now",
+                    permissionStatus: "Healthy",
+                    spend30d: totalSpend > 0 ? totalSpend : acc.spend30d,
+                    activeCampaigns: syncedCampaigns.filter((c) => c.status === "Active").length,
+                  }
+                : acc
+            ),
+            campaigns: [
+              ...syncedCampaigns,
+              ...prev.campaigns.filter((c) => c.adAccountId !== accountId),
+            ],
+            securityLogs: [
+              {
+                id: `sec-${Date.now()}`,
+                timestamp: "Just now",
+                actor: "Workspace User",
+                event: `Synced ${syncedCampaigns.length} Meta campaign(s) for ${accountId}`,
+                ipAddress: "—",
+                severity: "Info",
+              },
+              ...prev.securityLogs,
+            ],
+          }));
+          showToast(
+            "Meta Ad Account synced",
+            `Synced ${syncedCampaigns.length} campaign(s) from Meta Marketing API.`
+          );
+        } catch (err) {
+          showToast(
+            "Meta sync requires reconnect",
+            err instanceof Error ? err.message : "Reconnect via Facebook Login to refresh token.",
+            "warning"
+          );
+        }
+      })();
+      return;
+    }
+
     setState((prev) => ({
       ...prev,
       adAccounts: prev.adAccounts.map((acc) =>
@@ -609,7 +683,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         ...prev.securityLogs,
       ],
     }));
-    showToast("Meta Ad Account synced", `Pulled latest metrics for ${accountId}.`);
+    showToast("Meta Ad Account synced", `Updated sync timestamp for ${accountId}.`);
   };
 
   const reconnectAdAccount = (accountId: string) => {
@@ -723,6 +797,98 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     showToast(
       "Meta Connection Confirmed",
       `${newAccount.name} linked to ${resolvedClientName}.`
+    );
+  };
+
+  const importMetaAdAccount: AdPilotContextValue["importMetaAdAccount"] = async ({
+    account,
+    pages,
+    clientId,
+    accessToken,
+  }) => {
+    if (accessToken) {
+      saveMetaSessionToken(accessToken, user?.uid);
+    }
+
+    const matchedClient = state.clients.find((c) => c.id === clientId) ?? state.clients[0];
+    const resolvedClientId = matchedClient?.id ?? (clientId || "default");
+    const resolvedClientName = matchedClient?.name ?? "Default Workspace";
+
+    let importedCampaigns: Campaign[] = [];
+    if (accessToken) {
+      try {
+        importedCampaigns = await fetchMetaCampaigns(
+          account.id,
+          resolvedClientId,
+          resolvedClientName,
+          accessToken
+        );
+      } catch {
+        // Still connect the ad account even if campaign insights call returns empty/restricted
+      }
+    }
+
+    const totalSpend =
+      importedCampaigns.length > 0
+        ? importedCampaigns.reduce((sum, c) => sum + c.spent, 0)
+        : account.spend30d;
+
+    const newAccount: MetaAdAccount = {
+      id: account.id,
+      name: account.name,
+      businessPortfolio: account.businessPortfolio,
+      clientId: resolvedClientId,
+      clientName: resolvedClientName,
+      currency: account.currency,
+      timezone: account.timezone,
+      lastSync: "Just now",
+      permissionStatus: "Healthy",
+      monthlySpendCap: account.monthlySpendCap,
+      spend30d: totalSpend,
+      activeCampaigns: importedCampaigns.filter((c) => c.status === "Active").length,
+      assets: buildConnectedAssets(pages),
+    };
+
+    setState((prev) => {
+      const exists = prev.adAccounts.some((a) => a.id === newAccount.id);
+      const nextAccounts = exists
+        ? prev.adAccounts.map((a) => (a.id === newAccount.id ? newAccount : a))
+        : [newAccount, ...prev.adAccounts];
+
+      return {
+        ...prev,
+        adAccounts: nextAccounts,
+        campaigns:
+          importedCampaigns.length > 0
+            ? [
+                ...importedCampaigns,
+                ...prev.campaigns.filter((c) => c.adAccountId !== newAccount.id),
+              ]
+            : prev.campaigns,
+        clients: exists
+          ? prev.clients
+          : prev.clients.map((c) =>
+              c.id === resolvedClientId
+                ? { ...c, adAccountsCount: c.adAccountsCount + 1 }
+                : c
+            ),
+        securityLogs: [
+          {
+            id: `sec-${Date.now()}`,
+            timestamp: "Just now",
+            actor: "Workspace User",
+            event: `Connected Meta Ad Account ${newAccount.name} (${newAccount.id}) via Facebook Login`,
+            ipAddress: "—",
+            severity: "Info",
+          },
+          ...prev.securityLogs,
+        ],
+      };
+    });
+
+    showToast(
+      "Meta Account Connected",
+      `${newAccount.name} (${newAccount.id}) imported with ${importedCampaigns.length} campaign(s).`
     );
   };
 
@@ -1971,6 +2137,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         reconnectAdAccount,
         disconnectAdAccount,
         connectMetaAccount,
+        importMetaAdAccount,
         updateIntegrationSettings,
         addCampaign,
         updateCampaign,

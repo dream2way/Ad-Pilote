@@ -13,12 +13,14 @@ export default function IntegrationSettingsPage() {
   const [instantWebhook, setInstantWebhook] = useState(
     integrationSettings.instantLeadWebhook
   );
+  const [metaAppId, setMetaAppId] = useState(integrationSettings.metaAppId ?? "");
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     updateIntegrationSettings({
       autoSyncInsights: autoSync,
       instantLeadWebhook: instantWebhook,
+      metaAppId: metaAppId.trim(),
     });
   };
 
@@ -99,6 +101,25 @@ export default function IntegrationSettingsPage() {
             {instantWebhook ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : null}
           </span>
         </button>
+
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+          <label
+            htmlFor="settings-meta-app-id"
+            className="mb-1 block text-xs font-semibold text-slate-900 dark:text-white"
+          >
+            Meta App ID (Facebook Login Popup)
+          </label>
+          <input
+            id="settings-meta-app-id"
+            value={metaAppId}
+            onChange={(e) => setMetaAppId(e.target.value)}
+            placeholder="e.g., 1234567890123456"
+            className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+          />
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Used by Connect Meta Account to launch the Facebook Login popup.
+          </p>
+        </div>
 
         <div className="flex justify-end pt-2">
           <button
