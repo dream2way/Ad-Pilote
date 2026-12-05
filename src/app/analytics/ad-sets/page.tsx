@@ -12,18 +12,15 @@ import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
 
 export default function AdSetAnalyticsPage() {
-  const { filteredAdSets, selectedClientId, selectedAccountId, showToast } = useAdPilot();
-  const rows = filteredAdSets.slice(0, 2);
+  const { filteredAdSets, showToast } = useAdPilot();
+  const rows = filteredAdSets;
 
-  const isDefault = selectedClientId === "all" && selectedAccountId === "all";
-  const activeCount = isDefault
-    ? 24
-    : filteredAdSets.filter((s) => s.status === "Active").length;
-  const bestCpl = isDefault
-    ? "₹234"
-    : rows.length > 0
-      ? formatINR(Math.min(...rows.map((s) => s.cpl || 234)))
+  const activeCount = filteredAdSets.filter((s) => s.status === "Active").length;
+  const bestCpl =
+    rows.length > 0
+      ? formatINR(Math.min(...rows.map((s) => s.cpl || 0).filter((v) => v > 0), 0))
       : "—";
+  const topPlacement = rows[0]?.placement ?? "—";
 
   const handleExport = () => {
     downloadCSV(
@@ -53,15 +50,13 @@ export default function AdSetAnalyticsPage() {
         />
         <KpiCard
           label="Top Placement"
-          value="IG Reels"
+          value={topPlacement}
           valueColor="blue"
-          badge="3.31% CTR"
-          badgeTone="green"
           icon={<Smartphone className="h-4 w-4" />}
         />
         <KpiCard
           label="Avg. Frequency"
-          value="2.4"
+          value="0.0"
           icon={<Repeat className="h-4 w-4" />}
         />
         <KpiCard
@@ -72,7 +67,7 @@ export default function AdSetAnalyticsPage() {
       </div>
 
       <AnalyticsTrendCard
-        title="Ad Set Analytics Trend (Sample)"
+        title="Ad Set Analytics Trend"
         primary={{
           label: "Impressions",
           color: "#0f4c81",

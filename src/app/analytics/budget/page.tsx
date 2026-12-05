@@ -12,48 +12,37 @@ import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatINR } from "@/lib/format";
 
-const BUDGET_PACING_ROWS = [
-  {
-    clientId: "skv-mattress",
-    client: "SKV Mattress",
-    monthlyCap: 220000,
-    spent30d: 185400,
-    pacingPct: "84.3%",
-    dailyAvg: 6180,
-    status: "On Track",
-  },
-  {
-    clientId: "abc-electronics",
-    client: "ABC Electronics",
-    monthlyCap: 150000,
-    spent30d: 116300,
-    pacingPct: "77.5%",
-    dailyAvg: 3876,
-    status: "On Track",
-  },
-];
-
 export default function BudgetAnalyticsPage() {
-  const { selectedClientId, showToast } = useAdPilot();
+  const { clients, filteredAccounts, selectedClientId, showToast } = useAdPilot();
 
   const visibleRows = useMemo(() => {
-    if (selectedClientId === "all") return BUDGET_PACING_ROWS;
-    return BUDGET_PACING_ROWS.filter((r) => r.clientId === selectedClientId);
-  }, [selectedClientId]);
+    const filteredClients =
+      selectedClientId === "all"
+        ? clients
+        : clients.filter((c) => c.id === selectedClientId);
+    return filteredClients.map((client) => {
+      const clientAccounts = filteredAccounts.filter((a) => a.clientId === client.id);
+      const monthlyCap = clientAccounts.reduce((sum, a) => sum + a.monthlySpendCap, 0);
+      const spent30d = client.totalSpend || clientAccounts.reduce((sum, a) => sum + a.spend30d, 0);
+      const pct = monthlyCap > 0 ? ((spent30d / monthlyCap) * 100).toFixed(1) : "0.0";
+      return {
+        clientId: client.id,
+        client: client.name,
+        monthlyCap,
+        spent30d,
+        pacingPct: `${pct}%`,
+        dailyAvg: Math.round(spent30d / 30),
+        status: monthlyCap > 0 && spent30d / monthlyCap < 0.5 ? "Under-paced" : "On Track",
+      };
+    });
+  }, [clients, filteredAccounts, selectedClientId]);
 
-  const isDefault = selectedClientId === "all";
-  const monthlyCap = isDefault
-    ? 600000
-    : visibleRows.reduce((sum, r) => sum + r.monthlyCap, 0);
-  const spendToDate = isDefault
-    ? 485200
-    : visibleRows.reduce((sum, r) => sum + r.spent30d, 0);
-  const pacingBadge = isDefault
-    ? "80.9% paced"
-    : monthlyCap > 0
-      ? `${((spendToDate / monthlyCap) * 100).toFixed(1)}% paced`
-      : "0.0% paced";
-  const projectedEom = isDefault ? 542000 : Math.round(spendToDate * 1.12);
+  const monthlyCap = visibleRows.reduce((sum, r) => sum + r.monthlyCap, 0);
+  const spendToDate = visibleRows.reduce((sum, r) => sum + r.spent30d, 0);
+  const pacingBadge =
+    monthlyCap > 0 ? `${((spendToDate / monthlyCap) * 100).toFixed(1)}% paced` : "0.0% paced";
+  const projectedEom = Math.round(spendToDate * 1.12);
+  const underPacedCount = visibleRows.filter((r) => r.status === "Under-paced").length;
 
   const handleExport = () => {
     downloadCSV(
@@ -103,13 +92,13 @@ export default function BudgetAnalyticsPage() {
         />
         <KpiCard
           label="Under-paced Accounts"
-          value={isDefault ? "1" : "0"}
+          value={String(underPacedCount)}
           icon={<Info className="h-4 w-4" />}
         />
       </div>
 
       <AnalyticsTrendCard
-        title="Budget Analytics Trend (Sample)"
+        title="Budget Analytics Trend"
         primary={{
           label: "Ad Spend (₹)",
           color: "#0f4c81",

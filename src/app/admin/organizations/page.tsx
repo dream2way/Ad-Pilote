@@ -16,24 +16,7 @@ interface TenantOrganization {
   status: "Active";
 }
 
-const TENANT_ORGANIZATIONS: TenantOrganization[] = [
-  {
-    id: "org-dream2way",
-    name: "Dream2Way Digital",
-    plan: "Agency Suite",
-    clients: 14,
-    metaAccounts: 6,
-    status: "Active",
-  },
-  {
-    id: "org-apex",
-    name: "Apex Performance Media",
-    plan: "Pro Tier",
-    clients: 5,
-    metaAccounts: 4,
-    status: "Active",
-  },
-];
+const TENANT_ORGANIZATIONS: TenantOrganization[] = [];
 
 const PAGE_SIZE = 10;
 
@@ -71,7 +54,7 @@ export default function OrganizationManagementPage() {
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Tenant Organizations (Sample)
+            Tenant Organizations
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Active workspaces on AdPilot(e).
@@ -90,6 +73,13 @@ export default function OrganizationManagementPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {paginatedOrgs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No tenant organizations found.
+                  </td>
+                </tr>
+              ) : null}
               {paginatedOrgs.map((org) => (
                 <tr key={org.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 text-slate-800 dark:text-slate-200">{org.name}</td>

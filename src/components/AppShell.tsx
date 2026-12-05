@@ -422,7 +422,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* Right Controls */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Agency Dropdown */}
+            {/* Agency Badge / Selector */}
             <div className="relative hidden xl:block">
               <select
                 value={selectedAgency}
@@ -430,8 +430,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-label="Select Agency"
                 className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pr-7 pl-2.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
-                <option value="Dream2Way Digital">Agency: Dream2Way Digital</option>
-                <option value="Dream2Way Performance">Agency: Dream2Way Performance</option>
+                <option value={selectedAgency}>Workspace: {selectedAgency}</option>
               </select>
               <ChevronDown className="pointer-events-none absolute top-2 right-2 h-3.5 w-3.5 text-slate-400" />
             </div>
@@ -550,6 +549,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       </button>
                     </div>
                     <div className="max-h-72 space-y-1.5 overflow-y-auto">
+                      {notifications.length === 0 ? (
+                        <div className="py-4 text-center text-xs text-slate-400">
+                          No notifications yet.
+                        </div>
+                      ) : null}
                       {notifications.map((n) => (
                         <button
                           key={n.id}
@@ -599,14 +603,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 transition hover:bg-slate-100/80 dark:hover:bg-slate-800"
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1456db] text-xs font-bold text-white">
-                AS
+                {selectedAgency
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase() ?? "")
+                  .join("") || "AD"}
               </div>
               <div className="hidden leading-tight sm:block">
                 <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                  Aarav Sharma
+                  {selectedAgency}
                 </div>
                 <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                  Agency Owner
+                  Workspace Owner
                 </div>
               </div>
             </Link>

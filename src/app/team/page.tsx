@@ -17,7 +17,7 @@ function getRoleVariant(role: TeamMember["role"]) {
 }
 
 export default function TeamMembersPage() {
-  const { teamMembers, clients, selectedClientId } = useAdPilot();
+  const { teamMembers, clients, selectedClientId, selectedAgency } = useAdPilot();
 
   const visibleMembers = useMemo(() => {
     if (selectedClientId === "all") return teamMembers;
@@ -68,7 +68,7 @@ export default function TeamMembersPage() {
             Agency Directory
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Active Dream2Way Digital team members.
+            Active {selectedAgency} team members.
           </p>
         </div>
 

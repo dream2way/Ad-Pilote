@@ -15,9 +15,21 @@ export default function ClientProfilePage() {
   const { clients, adAccounts, campaigns, updateClientNotes, showToast } = useAdPilot();
 
   const client = clients.find((c) => c.id === params.id) ?? clients[0];
-  const assignedAccounts = adAccounts.filter((a) => a.clientId === client.id);
   const [editingNotes, setEditingNotes] = React.useState(false);
-  const [notesDraft, setNotesDraft] = React.useState(client.notes ?? "");
+  const [notesDraft, setNotesDraft] = React.useState(client?.notes ?? "");
+
+  if (!client) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No client workspace found.{" "}
+        <Link href="/clients" className="font-semibold text-[#1456db] hover:underline">
+          Back to Clients
+        </Link>
+      </div>
+    );
+  }
+
+  const assignedAccounts = adAccounts.filter((a) => a.clientId === client.id);
 
   const handleGenerateReport = () => {
     const clientCampaigns = campaigns.filter((c) => c.clientId === client.id);

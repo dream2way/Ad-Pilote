@@ -13,7 +13,7 @@ export function PaginationBar({
   page = 1,
   pageSize = 10,
   onPageChange,
-  recordLabel = "sample records",
+  recordLabel = "records",
 }: PaginationBarProps) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const showingCount = Math.min(total, page * pageSize) - (page - 1) * pageSize;

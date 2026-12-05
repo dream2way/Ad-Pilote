@@ -15,7 +15,7 @@ export default function SecuritySettingsPage() {
     setOtherSessionsSignedOut(true);
     showToast(
       "Other sessions signed out",
-      "All active sessions except Mumbai, IN (Chrome) have been revoked."
+      "All other active sessions have been revoked."
     );
   };
 
@@ -49,7 +49,7 @@ export default function SecuritySettingsPage() {
               Two-Factor Authentication (2FA)
             </div>
             <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Authenticator app enabled for aarav@dream2way.in
+              Authenticator app protection available for your workspace account
             </div>
           </div>
           <StatusBadge label="Enabled" variant="green" />
@@ -58,7 +58,7 @@ export default function SecuritySettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
           <div>
             <div className="text-xs font-semibold text-slate-900 dark:text-white">
-              Current Session · Mumbai, IN (Chrome)
+              Current Browser Session
             </div>
             <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {otherSessionsSignedOut

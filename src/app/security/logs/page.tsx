@@ -10,7 +10,7 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 const PAGE_SIZE = 10;
 
 export default function ActivityLogsPage() {
-  const { securityLogs } = useAdPilot();
+  const { securityLogs, selectedAgency } = useAdPilot();
   const [page, setPage] = useState(1);
 
   const paginatedLogs = useMemo(() => {
@@ -63,6 +63,13 @@ export default function ActivityLogsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {paginatedLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No security or activity logs recorded yet.
+                  </td>
+                </tr>
+              ) : null}
               {paginatedLogs.map((log) => (
                 <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 tabular-nums text-slate-600 dark:text-slate-300">
@@ -71,7 +78,7 @@ export default function ActivityLogsPage() {
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-200">{log.actor}</td>
                   <td className="px-3 py-3.5 text-slate-800 dark:text-slate-200">{log.event}</td>
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">
-                    {log.scope ?? "Dream2Way Digital"}
+                    {log.scope ?? selectedAgency}
                   </td>
                   <td className="px-5 py-3.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">
                     {log.ipAddress}

@@ -16,6 +16,17 @@ export default function AdAccountDetailsPage() {
   const { adAccounts, campaigns, syncAdAccount, reconnectAdAccount } = useAdPilot();
 
   const account = adAccounts.find((a) => a.id === params.id) ?? adAccounts[0];
+
+  if (!account) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No Meta ad account selected.{" "}
+        <Link href="/ad-accounts" className="font-semibold text-[#1456db] hover:underline">
+          Back to Ad Accounts
+        </Link>
+      </div>
+    );
+  }
   const utilization =
     Math.round((account.spend30d / Math.max(account.monthlySpendCap, 1)) * 1000) / 10;
 

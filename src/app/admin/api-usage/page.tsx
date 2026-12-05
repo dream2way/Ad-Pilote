@@ -39,23 +39,23 @@ export default function ApiUsageMonitoringPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="24h API Calls"
-          value="1,42,800"
+          value="0"
           valueColor="blue"
           icon={<Component className="h-3.5 w-3.5" />}
         />
         <KpiCard
           label="Avg. Latency"
-          value="184 ms"
+          value="—"
           icon={<Gauge className="h-3.5 w-3.5" />}
         />
         <KpiCard
           label="Rate Limit Headroom"
-          value="78%"
+          value="—"
           icon={<CheckCircle2 className="h-3.5 w-3.5" />}
         />
         <KpiCard
           label="4xx / 5xx Errors"
-          value="0.08%"
+          value="0.00%"
           icon={<AlertCircle className="h-3.5 w-3.5" />}
         />
       </div>

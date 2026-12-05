@@ -13,36 +13,35 @@ import { AIInsightsTabs } from "@/components/AIInsightsTabs";
 export default function AICampaignAnalysisPage() {
   const { filteredCampaigns, appliedDiagnosticIds, applyDiagnosticFix } = useAdPilot();
 
-  const summerFixed = appliedDiagnosticIds.includes("cmp_90188");
-
   const diagnostics = useMemo(() => {
-    const allowedIds = new Set(filteredCampaigns.map((c) => c.id));
-    const base = [
-      {
-        id: "cmp_90124",
-        campaign: "Mattress Lead Generation",
-        client: "SKV Mattress",
-        score: "94 / 100",
-        scoreTone: "green" as const,
-        finding: "IG Reels placement outperforming Feed by 42%",
-        impact: "+18% leads (Est.)",
-        actionType: "inspect" as const,
-      },
-      {
-        id: "cmp_90188",
-        campaign: "Summer Sales Campaign",
-        client: "ABC Electronics",
-        score: summerFixed ? "79 / 100" : "61 / 100",
-        scoreTone: summerFixed ? ("green" as const) : ("amber" as const),
-        finding: summerFixed
-          ? "IG Reels shift queued; frequency pressure mitigated"
-          : "High frequency (3.8) driving CPL to ₹412",
-        impact: "-15% CPL (Est.)",
-        actionType: "fix" as const,
-      },
-    ];
-    return base.filter((row) => allowedIds.has(row.id));
-  }, [filteredCampaigns, summerFixed]);
+    return filteredCampaigns.map((camp) => {
+      const fixed = appliedDiagnosticIds.includes(camp.id);
+      const highFreq = camp.frequency >= 3.0;
+      return {
+        id: camp.id,
+        campaign: camp.name,
+        client: camp.clientName,
+        score: fixed ? "85 / 100" : highFreq ? "64 / 100" : "90 / 100",
+        scoreTone: fixed || !highFreq ? ("green" as const) : ("amber" as const),
+        finding: fixed
+          ? "Optimization queued"
+          : highFreq
+            ? `Frequency ${camp.frequency.toFixed(1)} · CTR ${camp.ctr.toFixed(2)}%`
+            : `${camp.roas.toFixed(1)}x ROAS · ${camp.ctr.toFixed(2)}% CTR`,
+        impact: highFreq ? "-12% CPL (Est.)" : "Healthy",
+        actionType: highFreq ? ("fix" as const) : ("inspect" as const),
+        fixed,
+      };
+    });
+  }, [filteredCampaigns, appliedDiagnosticIds]);
+
+  const fatigueCount = diagnostics.filter((d) => d.actionType === "fix" && !d.fixed).length;
+  const avgScore =
+    diagnostics.length > 0
+      ? Math.round(
+          diagnostics.reduce((sum, d) => sum + parseInt(d.score, 10), 0) / diagnostics.length
+        )
+      : 0;
 
   return (
     <div className="space-y-5">
@@ -73,31 +72,23 @@ export default function AICampaignAnalysisPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Portfolio Health Score"
-          value={summerFixed ? "91 / 100" : "86 / 100"}
+          value={diagnostics.length > 0 ? `${avgScore} / 100` : "—"}
           valueColor="blue"
-          badge={summerFixed ? "+9 pts" : "+4 pts"}
-          badgeTone="green"
           icon={<ShieldCheck className="h-4 w-4" />}
         />
         <KpiCard
           label="Wasted Spend Detected"
-          value={summerFixed ? "₹6,200" : "₹18,400"}
-          badge={summerFixed ? "1.3% of spend" : "3.8% of spend"}
-          badgeTone={summerFixed ? "green" : "amber"}
+          value="₹0"
           icon={<Coins className="h-4 w-4" />}
         />
         <KpiCard
           label="Creative Fatigue Alerts"
-          value={summerFixed ? "1 Ad" : "2 Ads"}
-          badge={summerFixed ? "Improving" : "CTR -14%"}
-          badgeTone={summerFixed ? "amber" : "red"}
+          value={`${fatigueCount} Ad(s)`}
           icon={<AlertTriangle className="h-4 w-4" />}
         />
         <KpiCard
-          label="Est. Monthly Upside"
-          value="+140 Leads"
-          badge="Estimate only"
-          badgeTone="green"
+          label="Campaigns Audited"
+          value={String(diagnostics.length)}
           icon={<TrendingUp className="h-4 w-4" />}
         />
       </div>
@@ -151,7 +142,7 @@ export default function AICampaignAnalysisPage() {
                       >
                         Inspect
                       </Link>
-                    ) : summerFixed ? (
+                    ) : row.fixed ? (
                       <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                         <Check className="h-3.5 w-3.5" />
                         <span>Applied</span>

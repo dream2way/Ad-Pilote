@@ -9,6 +9,7 @@ import {
   Network,
   Users,
 } from "lucide-react";
+import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -23,43 +24,44 @@ interface PlatformModuleRow {
   href: string;
 }
 
-const PLATFORM_MODULES: PlatformModuleRow[] = [
-  {
-    id: "mod-users",
-    name: "User Management",
-    status: "Operational",
-    statusVariant: "green",
-    keyMetric: "412 active accounts",
-    href: "/admin/users",
-  },
-  {
-    id: "mod-orgs",
-    name: "Organization Management",
-    status: "Operational",
-    statusVariant: "green",
-    keyMetric: "84 agencies & brands",
-    href: "/admin/organizations",
-  },
-  {
-    id: "mod-api",
-    name: "API Usage Monitoring",
-    status: "Normal",
-    statusVariant: "blue",
-    keyMetric: "1.4M Meta calls / 24h",
-    href: "/admin/api-usage",
-  },
-  {
-    id: "mod-ai",
-    name: "AI Usage Monitoring",
-    status: "Normal",
-    statusVariant: "peach",
-    keyMetric: "84,200 AI analyses / mo",
-    href: "/admin/ai-usage",
-  },
-];
-
 export default function PlatformAdminDashboardPage() {
+  const { clients, teamMembers, adAccounts, aiThreads } = useAdPilot();
   const [page, setPage] = useState(1);
+
+  const platformModules: PlatformModuleRow[] = [
+    {
+      id: "mod-users",
+      name: "User Management",
+      status: "Operational",
+      statusVariant: "green",
+      keyMetric: `${teamMembers.length} active account(s)`,
+      href: "/admin/users",
+    },
+    {
+      id: "mod-orgs",
+      name: "Organization Management",
+      status: "Operational",
+      statusVariant: "green",
+      keyMetric: `${clients.length} client workspace(s)`,
+      href: "/admin/organizations",
+    },
+    {
+      id: "mod-api",
+      name: "API Usage Monitoring",
+      status: "Normal",
+      statusVariant: "blue",
+      keyMetric: `${adAccounts.length} connected account(s)`,
+      href: "/admin/api-usage",
+    },
+    {
+      id: "mod-ai",
+      name: "AI Usage Monitoring",
+      status: "Normal",
+      statusVariant: "peach",
+      keyMetric: `${aiThreads.length} AI thread(s)`,
+      href: "/admin/ai-usage",
+    },
+  ];
 
   return (
     <div className="space-y-5">
@@ -97,29 +99,23 @@ export default function PlatformAdminDashboardPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Total Organizations"
-          value="84"
+          value={String(clients.length)}
           valueColor="blue"
-          badge="+6 this mo"
-          badgeTone="green"
           icon={<Building2 className="h-3.5 w-3.5" />}
         />
         <KpiCard
           label="Active Users"
-          value="412"
-          badge="94% WAU"
-          badgeTone="green"
+          value={String(teamMembers.length)}
           icon={<Users className="h-3.5 w-3.5" />}
         />
         <KpiCard
           label="Connected Meta Accounts"
-          value="296"
+          value={String(adAccounts.length)}
           icon={<Network className="h-3.5 w-3.5" />}
         />
         <KpiCard
           label="API Success Rate"
-          value="99.92%"
-          badge="Healthy"
-          badgeTone="green"
+          value={adAccounts.length > 0 ? "100%" : "—"}
           icon={<CheckCircle2 className="h-3.5 w-3.5" />}
         />
       </div>
@@ -145,7 +141,7 @@ export default function PlatformAdminDashboardPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {PLATFORM_MODULES.map((mod) => (
+              {platformModules.map((mod) => (
                 <tr key={mod.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 text-slate-800 dark:text-slate-200">{mod.name}</td>
                   <td className="px-3 py-3.5">
@@ -169,7 +165,7 @@ export default function PlatformAdminDashboardPage() {
         </div>
 
         <PaginationBar
-          total={PLATFORM_MODULES.length}
+          total={platformModules.length}
           page={page}
           pageSize={10}
           onPageChange={setPage}

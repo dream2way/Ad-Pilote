@@ -10,24 +10,14 @@ import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
 
-const AUDIENCE_SEGMENTS = [
-  {
-    segment: "Age 25–34 · Tier-1 Cities",
-    reach: 342000,
-    spend: 194000,
-    leads: 684,
-    cpl: 283,
-    conversionRate: "2.14%",
-  },
-  {
-    segment: "Age 35–44 · Tier-1 Cities",
-    reach: 268000,
-    spend: 152000,
-    leads: 492,
-    cpl: 309,
-    conversionRate: "1.88%",
-  },
-];
+const AUDIENCE_SEGMENTS: Array<{
+  segment: string;
+  reach: number;
+  spend: number;
+  leads: number;
+  cpl: number;
+  conversionRate: string;
+}> = [];
 
 export default function AudienceAnalyticsPage() {
   const { showToast } = useAdPilot();
@@ -62,33 +52,29 @@ export default function AudienceAnalyticsPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Top Age Group"
-          value="25 – 34"
+          value="—"
           valueColor="blue"
-          badge="44% of leads"
-          badgeTone="green"
           icon={<Users className="h-4 w-4" />}
         />
         <KpiCard
           label="Top City"
-          value="Mumbai"
-          badge="₹228 CPL"
-          badgeTone="green"
+          value="—"
           icon={<MapPin className="h-4 w-4" />}
         />
         <KpiCard
           label="Mobile Share"
-          value="94.2%"
+          value="0.0%"
           icon={<Smartphone className="h-4 w-4" />}
         />
         <KpiCard
           label="IG vs FB Split"
-          value="58% / 42%"
+          value="0% / 0%"
           icon={<PieChart className="h-4 w-4" />}
         />
       </div>
 
       <AnalyticsTrendCard
-        title="Audience Analytics Trend (Sample)"
+        title="Audience Analytics Trend"
         primary={{
           label: "Reach",
           color: "#0f4c81",
@@ -148,6 +134,14 @@ export default function AudienceAnalyticsPage() {
                   </td>
                 </tr>
               ))}
+              {AUDIENCE_SEGMENTS.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No demographic or city breakdown available yet. Connect a Meta ad account to
+                    sync audience insights.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>

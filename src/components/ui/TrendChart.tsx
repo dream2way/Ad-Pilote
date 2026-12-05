@@ -31,6 +31,18 @@ export function TrendChart({
 }: TrendChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  if (data.length === 0) {
+    return (
+      <div
+        className="flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400"
+        style={{ height }}
+      >
+        No performance trend data available yet. Connect a Meta ad account or create a campaign to
+        track metrics.
+      </div>
+    );
+  }
+
   const width = 680;
   const padLeft = showAxes ? 44 : 12;
   const padRight = 16;
@@ -330,16 +342,16 @@ export function OverviewTrendChart({
         data={data}
         yAxisLabels={["₹8k", "₹14k", "₹20k", "₹26k"]}
         primary={{
-          label: "SKV Mattress Spend (₹)",
+          label: "Campaign Spend (₹)",
           color: "#1456db",
-          getValue: (d) => Math.round(d.spend * 0.48),
+          getValue: (d) => d.spend,
           formatValue: (v) => formatINR(v),
         }}
         secondary={{
-          label: "ABC Electronics Spend (₹)",
+          label: "Leads",
           color: "#f59e0b",
-          getValue: (d) => Math.round(d.spend * 0.31),
-          formatValue: (v) => formatINR(v),
+          getValue: (d) => d.leads,
+          formatValue: (v) => `${v} leads`,
         }}
       />
     );

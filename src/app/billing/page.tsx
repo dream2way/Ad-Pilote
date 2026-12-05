@@ -8,13 +8,15 @@ import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
 export default function BillingPlansPage() {
-  const { showToast } = useAdPilot();
+  const { clients, selectedAgency, showToast } = useAdPilot();
 
-  const invoices = [
-    { id: "INV-2026-11", date: "Nov 01, 2026", plan: "Agency Scale (Up to 20 Clients)", amount: "₹14,999", status: "Success" },
-    { id: "INV-2026-10", date: "Oct 01, 2026", plan: "Agency Scale (Up to 20 Clients)", amount: "₹14,999", status: "Success" },
-    { id: "INV-2026-09", date: "Sep 01, 2026", plan: "Agency Scale (Up to 20 Clients)", amount: "₹14,999", status: "Success" },
-  ];
+  const invoices: Array<{
+    id: string;
+    date: string;
+    plan: string;
+    amount: string;
+    status: string;
+  }> = [];
 
   return (
     <div className="space-y-5">
@@ -26,7 +28,7 @@ export default function BillingPlansPage() {
             Billing &amp; Plans
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Manage your Dream2Way Digital subscription tier, client workspace quota, and invoices.
+            Manage your {selectedAgency} subscription tier, client workspace quota, and invoices.
           </p>
         </div>
 
@@ -48,20 +50,20 @@ export default function BillingPlansPage() {
             <StatusBadge label="Active" />
           </div>
           <h2 className="mt-2 text-lg font-bold text-slate-900 dark:text-white">
-            Agency Scale · ₹14,999 / month
+            Starter / Workspace Plan
           </h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Includes 20 isolated client workspaces, unlimited Meta ad accounts, AI Assistant, and
-            Automated Guardrail Engine.
+            Isolated client workspaces, Meta ad accounts, AI Assistant, and Automated Guardrail
+            Engine.
           </p>
           <ul className="mt-4 space-y-2 text-xs text-slate-700 dark:text-slate-300">
             <li className="flex items-center gap-2">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              <span>14 / 20 client workspaces active</span>
+              <span>{clients.length} client workspace(s) active</span>
             </li>
             <li className="flex items-center gap-2">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              <span>Meta Marketing API v21.0 real-time webhook sync</span>
+              <span>Meta Marketing API v21.0 sync ready</span>
             </li>
           </ul>
         </div>
@@ -73,18 +75,18 @@ export default function BillingPlansPage() {
           <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/50">
             <div>
               <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                HDFC Corporate Visa •••• 4821
+                No payment method added
               </div>
               <div className="mt-0.5 text-[11px] text-slate-500">
-                Expires 08/2028 · Auto-renewal enabled (Dec 01, 2026)
+                Add a billing card or UPI mandate when upgrading to a paid tier.
               </div>
             </div>
             <button
               type="button"
-              onClick={() => showToast("Payment method verified")}
+              onClick={() => showToast("Add payment method", "Connect billing in Workspace Settings.")}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              Update
+              Add Method
             </button>
           </div>
         </div>
@@ -115,6 +117,13 @@ export default function BillingPlansPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {invoices.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No invoices recorded yet.
+                  </td>
+                </tr>
+              ) : null}
               {invoices.map((inv) => (
                 <tr key={inv.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-mono font-semibold text-slate-900 dark:text-white">

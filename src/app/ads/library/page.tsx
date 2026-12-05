@@ -14,7 +14,7 @@ export default function CreativeLibraryPage() {
   const [previewItem, setPreviewItem] = useState<MediaAsset | null>(null);
 
   const [filename, setFilename] = useState("");
-  const [clientId, setClientId] = useState(clients[0]?.id ?? "skv-mattress");
+  const [clientId, setClientId] = useState(clients[0]?.id ?? "default");
   const [assetType, setAssetType] = useState<MediaAsset["type"]>("Video");
   const [specLabel, setSpecLabel] = useState("15s");
 
@@ -22,14 +22,16 @@ export default function CreativeLibraryPage() {
     e.preventDefault();
     if (!filename.trim()) return;
     const client = clients.find((c) => c.id === clientId) ?? clients[0];
+    const resolvedClientId = client?.id ?? "default";
+    const resolvedClientName = client?.name ?? "General";
     const cleanSpec = specLabel.trim() || (assetType === "Video" ? "15s" : "1080×1080");
     addMediaAsset({
       filename: filename.trim(),
-      clientId: client.id,
-      clientName: client.name,
+      clientId: resolvedClientId,
+      clientName: resolvedClientName,
       type: assetType,
-      metaInfo: `${client.name} · ${assetType} · ${cleanSpec}`,
-      ctr: 2.95,
+      metaInfo: `${resolvedClientName} · ${assetType} · ${cleanSpec}`,
+      ctr: 0,
       size: assetType === "Video" ? "12.8 MB" : "3.1 MB",
     });
     setFilename("");
@@ -124,7 +126,7 @@ export default function CreativeLibraryPage() {
                   required
                   value={filename}
                   onChange={(e) => setFilename(e.target.value)}
-                  placeholder="e.g., SKV_Winter_Comfort_Reel.mp4"
+                  placeholder="e.g., Brand_Launch_Reel.mp4"
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 />
               </div>

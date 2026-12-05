@@ -33,8 +33,7 @@ export default function WorkspaceSettingsPage() {
             Workspace Settings
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Configure organization name, Dream2Way Digital branding, default currency (INR), and
-            timezone.
+            Configure organization name, branding, default currency (INR), and timezone.
           </p>
         </div>
 

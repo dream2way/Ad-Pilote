@@ -16,6 +16,18 @@ export default function ClientWorkspaceDashboardPage() {
   const { clients, campaigns } = useAdPilot();
 
   const client = clients.find((c) => c.id === params.id) ?? clients[0];
+
+  if (!client) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No client workspace found.{" "}
+        <Link href="/clients" className="font-semibold text-[#1456db] hover:underline">
+          Back to Clients
+        </Link>
+      </div>
+    );
+  }
+
   const clientCampaigns = campaigns.filter((c) => c.clientId === client.id);
 
   return (

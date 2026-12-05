@@ -12,23 +12,17 @@ import { LeadsSubNav } from "@/components/LeadsSubNav";
 import { formatIndianNumber } from "@/lib/format";
 
 export default function LeadsOverviewPage() {
-  const { filteredLeads, clients, selectedClientId } = useAdPilot();
+  const { filteredLeads } = useAdPilot();
   const recentLeads = filteredLeads.slice(0, 3);
-
-  const selectedClient =
-    selectedClientId !== "all" ? clients.find((c) => c.id === selectedClientId) : undefined;
 
   const newCount = filteredLeads.filter((l) => l.status === "New").length;
   const qualifiedCount = filteredLeads.filter((l) => l.status === "Qualified").length;
   const convertedCount = filteredLeads.filter((l) => l.status === "Converted").length;
 
-  const isDefaultPortfolio = selectedClientId === "all";
-  const totalLeadsDisplay = isDefaultPortfolio
-    ? 1482 + (filteredLeads.length - 7)
-    : Math.max(selectedClient?.totalLeads ?? 0, filteredLeads.length);
-  const newDisplay = isDefaultPortfolio ? 164 + (newCount - 2) : newCount;
-  const qualifiedDisplay = isDefaultPortfolio ? 412 + (qualifiedCount - 1) : qualifiedCount;
-  const convertedDisplay = isDefaultPortfolio ? 248 + (convertedCount - 1) : convertedCount;
+  const totalLeadsDisplay = filteredLeads.length;
+  const newDisplay = newCount;
+  const qualifiedDisplay = qualifiedCount;
+  const convertedDisplay = convertedCount;
 
   const qualifiedRate = `${((qualifiedDisplay / Math.max(totalLeadsDisplay, 1)) * 100).toFixed(1)}% rate`;
   const closeRate = `${((convertedDisplay / Math.max(totalLeadsDisplay, 1)) * 100).toFixed(1)}% close`;
@@ -72,15 +66,11 @@ export default function LeadsOverviewPage() {
           label="Total Leads"
           value={formatIndianNumber(totalLeadsDisplay)}
           valueColor="blue"
-          badge="+18.6%"
-          badgeTone="green"
           icon={<Users className="h-4 w-4" />}
         />
         <KpiCard
           label="New / Uncontacted"
           value={formatIndianNumber(newDisplay)}
-          badge="Avg 18m wait"
-          badgeTone="amber"
           icon={<UserPlus className="h-4 w-4" />}
         />
         <KpiCard

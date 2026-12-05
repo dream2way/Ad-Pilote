@@ -9,12 +9,12 @@ import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 export default function UserProfilePage() {
   const { selectedAgency, showToast } = useAdPilot();
 
-  const [fullName, setFullName] = useState("Aarav Sharma");
-  const [email, setEmail] = useState("aarav@dream2way.in");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
 
   const initials = useMemo(() => {
     const parts = fullName.trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return "AS";
+    if (parts.length === 0) return "WO";
     return parts
       .slice(0, 2)
       .map((part) => part[0]?.toUpperCase() ?? "")
@@ -23,7 +23,7 @@ export default function UserProfilePage() {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    showToast("Profile updated", `${fullName.trim() || "Aarav Sharma"} · ${email.trim()}`);
+    showToast("Profile updated", `${fullName.trim() || "Workspace Owner"} · ${email.trim()}`);
   };
 
   return (
@@ -59,7 +59,7 @@ export default function UserProfilePage() {
           </div>
           <div>
             <div className="text-sm font-bold text-slate-900 dark:text-white">
-              {fullName.trim() || "Aarav Sharma"}
+              {fullName.trim() || "Workspace Owner"}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
               Organization Owner · {selectedAgency}

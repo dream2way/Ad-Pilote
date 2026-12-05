@@ -16,10 +16,21 @@ export default function EditCampaignPage() {
 
   const campaign = campaigns.find((c) => c.id === params.id) ?? campaigns[0];
 
-  const [name, setName] = useState(campaign.name);
-  const [status, setStatus] = useState<CampaignStatus>(campaign.status);
-  const [budget, setBudget] = useState(formatINR(campaign.dailyBudget));
-  const [bidStrategy, setBidStrategy] = useState(campaign.bidStrategy);
+  const [name, setName] = useState(campaign?.name ?? "");
+  const [status, setStatus] = useState<CampaignStatus>(campaign?.status ?? "Draft");
+  const [budget, setBudget] = useState(formatINR(campaign?.dailyBudget ?? 1000));
+  const [bidStrategy, setBidStrategy] = useState(campaign?.bidStrategy ?? "Highest Volume");
+
+  if (!campaign) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No campaign found.{" "}
+        <Link href="/campaigns" className="font-semibold text-[#1456db] hover:underline">
+          Back to Campaigns
+        </Link>
+      </div>
+    );
+  }
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();

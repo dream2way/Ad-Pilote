@@ -11,40 +11,45 @@ import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatIndianNumber } from "@/lib/format";
 
-const FUNNEL_ROWS = [
-  {
-    campaignId: "cmp_90124",
-    campaign: "Mattress Lead Generation",
-    leads: 574,
-    contacted: 512,
-    qualified: 198,
-    converted: 114,
-    closeRate: "19.8%",
-  },
-  {
-    campaignId: "cmp_90215",
-    campaign: "Instagram Product Promotion",
-    leads: 316,
-    contacted: 274,
-    qualified: 92,
-    converted: 51,
-    closeRate: "16.1%",
-  },
-];
-
 export default function LeadAnalyticsPage() {
-  const { filteredCampaigns, filteredLeads, selectedClientId, selectedAccountId, showToast } =
-    useAdPilot();
+  const { filteredCampaigns, filteredLeads, showToast } = useAdPilot();
 
   const visibleRows = useMemo(() => {
-    const allowed = new Set(filteredCampaigns.map((c) => c.id));
-    return FUNNEL_ROWS.filter((r) => allowed.has(r.campaignId));
-  }, [filteredCampaigns]);
+    return filteredCampaigns.map((camp) => {
+      const campLeads = filteredLeads.filter((l) => l.campaignName === camp.name);
+      const leadsCount = campLeads.length;
+      const contacted = campLeads.filter((l) => l.status !== "New").length;
+      const qualified = campLeads.filter(
+        (l) => l.status === "Qualified" || l.status === "Converted"
+      ).length;
+      const converted = campLeads.filter((l) => l.status === "Converted").length;
+      const closeRate =
+        leadsCount > 0 ? `${((converted / leadsCount) * 100).toFixed(1)}%` : "0.0%";
+      return {
+        campaignId: camp.id,
+        campaign: camp.name,
+        leads: leadsCount,
+        contacted,
+        qualified,
+        converted,
+        closeRate,
+      };
+    });
+  }, [filteredCampaigns, filteredLeads]);
 
-  const isDefault = selectedClientId === "all" && selectedAccountId === "all";
-  const totalLeadsDisplay = isDefault
-    ? 1482 + (filteredLeads.length - 7)
-    : visibleRows.reduce((sum, r) => sum + r.leads, 0);
+  const totalLeadsDisplay = filteredLeads.length;
+  const qualifiedTotal = filteredLeads.filter(
+    (l) => l.status === "Qualified" || l.status === "Converted"
+  ).length;
+  const convertedTotal = filteredLeads.filter((l) => l.status === "Converted").length;
+  const qualifiedRate =
+    totalLeadsDisplay > 0
+      ? `${((qualifiedTotal / totalLeadsDisplay) * 100).toFixed(1)}%`
+      : "0.0%";
+  const conversionRate =
+    totalLeadsDisplay > 0
+      ? `${((convertedTotal / totalLeadsDisplay) * 100).toFixed(1)}%`
+      : "0.0%";
 
   const handleExport = () => {
     downloadCSV(
@@ -78,31 +83,27 @@ export default function LeadAnalyticsPage() {
           label="Total Leads"
           value={formatIndianNumber(totalLeadsDisplay)}
           valueColor="blue"
-          badge="+18.6%"
-          badgeTone="green"
           icon={<UserSquare className="h-4 w-4" />}
         />
         <KpiCard
           label="Form Completion"
-          value="68.4%"
-          badge="+4.1%"
-          badgeTone="green"
+          value="0.0%"
           icon={<ClipboardCheck className="h-4 w-4" />}
         />
         <KpiCard
           label="Qualified Rate"
-          value="27.8%"
+          value={qualifiedRate}
           icon={<CheckCircle2 className="h-4 w-4" />}
         />
         <KpiCard
           label="Lead-to-Sale"
-          value="16.7%"
+          value={conversionRate}
           icon={<Coins className="h-4 w-4" />}
         />
       </div>
 
       <AnalyticsTrendCard
-        title="Lead Analytics Trend (Sample)"
+        title="Lead Analytics Trend"
         primary={{
           label: "Leads",
           color: "#0f4c81",

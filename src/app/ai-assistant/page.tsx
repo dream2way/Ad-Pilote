@@ -97,6 +97,9 @@ export default function AIAssistantPage() {
             Recent Threads
           </div>
           <ul className="space-y-1">
+            {aiThreads.length === 0 ? (
+              <li className="px-2 py-3 text-xs text-slate-400">No threads yet.</li>
+            ) : null}
             {aiThreads.map((thread) => {
               const selected = thread.id === activeThread?.id;
               return (
@@ -138,6 +141,12 @@ export default function AIAssistantPage() {
 
             {/* Thread Messages */}
             <div className="space-y-3">
+              {!activeThread ? (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
+                  No active conversation yet. Click <strong>New Conversation</strong> to start
+                  chatting with AdPilot AI.
+                </div>
+              ) : null}
               {activeThread?.messages.map((msg) =>
                 msg.sender === "user" ? (
                   <div key={msg.id} className="flex justify-end">

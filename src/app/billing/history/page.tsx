@@ -16,39 +16,24 @@ interface InvoiceRecord {
   amount: string;
 }
 
-const SAMPLE_INVOICES: InvoiceRecord[] = [
-  {
-    id: "INV-2026-11",
-    billingDate: "Nov 1, 2026",
-    plan: "Agency Suite",
-    status: "Paid",
-    amount: "₹14,999",
-  },
-  {
-    id: "INV-2026-10",
-    billingDate: "Oct 1, 2026",
-    plan: "Agency Suite",
-    status: "Paid",
-    amount: "₹14,999",
-  },
-];
+const INVOICES: InvoiceRecord[] = [];
 
 const PAGE_SIZE = 10;
 
 export default function PaymentHistoryPage() {
-  const { showToast } = useAdPilot();
+  const { selectedAgency, showToast } = useAdPilot();
   const [page, setPage] = useState(1);
 
   const paginatedInvoices = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
-    return SAMPLE_INVOICES.slice(start, start + PAGE_SIZE);
+    return INVOICES.slice(start, start + PAGE_SIZE);
   }, [page]);
 
   const handleDownloadInvoice = (invoice: InvoiceRecord) => {
     const summary = [
-      "AdPilot(e) — GST-Compliant Tax Invoice (Sample)",
+      "AdPilot(e) — GST-Compliant Tax Invoice",
       `Invoice ID: ${invoice.id}`,
-      `Billed To: Dream2Way Digital`,
+      `Billed To: ${selectedAgency}`,
       `Billing Date: ${invoice.billingDate}`,
       `Plan: ${invoice.plan}`,
       `Amount Paid: ${invoice.amount} (incl. 18% GST)`,
@@ -94,10 +79,10 @@ export default function PaymentHistoryPage() {
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Invoices (Sample)
+            Invoices
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Billing statements for Dream2Way Digital.
+            Billing statements for {selectedAgency}.
           </p>
         </div>
 
@@ -113,6 +98,13 @@ export default function PaymentHistoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {paginatedInvoices.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No invoices recorded yet.
+                  </td>
+                </tr>
+              ) : null}
               {paginatedInvoices.map((inv) => (
                 <tr key={inv.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-mono font-semibold text-slate-900 dark:text-white">
@@ -141,7 +133,7 @@ export default function PaymentHistoryPage() {
         </div>
 
         <PaginationBar
-          total={SAMPLE_INVOICES.length}
+          total={INVOICES.length}
           page={page}
           pageSize={PAGE_SIZE}
           onPageChange={setPage}

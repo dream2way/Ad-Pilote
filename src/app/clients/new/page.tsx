@@ -34,7 +34,7 @@ export default function AddNewClientPage() {
       website: website.trim() || "https://example.in",
       industry,
       currency,
-      assignedTeam: "Aarav Sharma (Agency Owner)",
+      assignedTeam: "Workspace Owner",
       notes: notes.trim(),
     });
     router.push(`/clients/${created.id}`);
@@ -77,7 +77,7 @@ export default function AddNewClientPage() {
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., SKV Mattress"
+              placeholder="e.g., Acme Retail"
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>
@@ -90,7 +90,7 @@ export default function AddNewClientPage() {
               required
               value={legalName}
               onChange={(e) => setLegalName(e.target.value)}
-              placeholder="e.g., SKV Sleep Systems Pvt Ltd"
+              placeholder="e.g., Acme Retail Pvt Ltd"
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>
@@ -117,7 +117,7 @@ export default function AddNewClientPage() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="rohan@skvmattress.in"
+              placeholder="contact@example.com"
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>
@@ -141,7 +141,7 @@ export default function AddNewClientPage() {
             <input
               value={website}
               onChange={(e) => setWebsite(e.target.value)}
-              placeholder="https://skvmattress.in"
+              placeholder="https://example.com"
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>

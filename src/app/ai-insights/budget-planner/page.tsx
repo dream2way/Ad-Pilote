@@ -129,8 +129,8 @@ export default function AIBudgetPlannerPage() {
             Est. Monthly Leads (Model)
           </div>
           <div className="mt-1 text-2xl font-bold tabular-nums text-[#1456db] dark:text-blue-400">
-            {numericBudget === 550000 && priority === "Maximize Qualified Leads"
-              ? "1,740 – 1,910"
+            {allocations.length === 0
+              ? "—"
               : `${formatIndianNumber(forecast.min)} – ${formatIndianNumber(forecast.max)}`}
           </div>
         </div>
@@ -158,6 +158,14 @@ export default function AIBudgetPlannerPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {allocations.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No client workspaces added yet. Create a client workspace to plan spend
+                    allocations.
+                  </td>
+                </tr>
+              ) : null}
               {allocations.map((row) => (
                 <tr key={row.client} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">

@@ -16,32 +16,7 @@ interface CoreServiceHealth {
   status: "Healthy";
 }
 
-const CORE_SERVICES: CoreServiceHealth[] = [
-  {
-    id: "svc-insights",
-    service: "Meta Insights Sync Worker",
-    region: "ap-south-1 (Mumbai)",
-    uptime: "99.96%",
-    queueDepth: "12 jobs",
-    status: "Healthy",
-  },
-  {
-    id: "svc-webhook",
-    service: "Lead Webhook Ingestor",
-    region: "ap-south-1 (Mumbai)",
-    uptime: "99.99%",
-    queueDepth: "0 jobs",
-    status: "Healthy",
-  },
-  {
-    id: "svc-automation",
-    service: "AI Automation Evaluator",
-    region: "ap-south-1 (Mumbai)",
-    uptime: "99.94%",
-    queueDepth: "4 jobs",
-    status: "Healthy",
-  },
-];
+const CORE_SERVICES: CoreServiceHealth[] = [];
 
 const PAGE_SIZE = 10;
 
@@ -98,6 +73,13 @@ export default function SystemHealthMonitoringPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {paginatedServices.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No service telemetry connected yet.
+                  </td>
+                </tr>
+              ) : null}
               {paginatedServices.map((svc) => (
                 <tr key={svc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 text-slate-800 dark:text-slate-200">

@@ -16,22 +16,7 @@ interface TenantSubscription {
   status: "Active" | "Trialing" | "Past Due";
 }
 
-const INITIAL_SUBSCRIPTIONS: TenantSubscription[] = [
-  {
-    id: "sub-1",
-    organization: "Dream2Way Digital",
-    tier: "Agency Suite",
-    renewalDate: "Jan 1, 2027",
-    status: "Active",
-  },
-  {
-    id: "sub-2",
-    organization: "Apex Performance Media",
-    tier: "Pro Tier",
-    renewalDate: "Dec 18, 2026",
-    status: "Active",
-  },
-];
+const INITIAL_SUBSCRIPTIONS: TenantSubscription[] = [];
 
 const PAGE_SIZE = 10;
 
@@ -115,6 +100,13 @@ export default function PlatformSubscriptionManagementPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {paginatedSubscriptions.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No tenant subscriptions found.
+                  </td>
+                </tr>
+              ) : null}
               {paginatedSubscriptions.map((sub) => (
                 <tr key={sub.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 text-slate-800 dark:text-slate-200">

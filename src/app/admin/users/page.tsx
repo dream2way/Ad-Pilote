@@ -17,24 +17,7 @@ interface PlatformUser {
   status: "Active" | "Suspended";
 }
 
-const INITIAL_PLATFORM_USERS: PlatformUser[] = [
-  {
-    id: "usr-1",
-    name: "Aarav Sharma",
-    email: "aarav@dream2way.in",
-    organization: "Dream2Way Digital",
-    role: "Org Owner",
-    status: "Active",
-  },
-  {
-    id: "usr-2",
-    name: "Priya Nair",
-    email: "priya@dream2way.in",
-    organization: "Dream2Way Digital",
-    role: "Agency Manager",
-    status: "Active",
-  },
-];
+const INITIAL_PLATFORM_USERS: PlatformUser[] = [];
 
 const PAGE_SIZE = 10;
 
@@ -105,7 +88,7 @@ export default function PlatformUserManagementPage() {
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Global Users (Sample)
+            Global Users
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Registered platform users.
@@ -125,6 +108,13 @@ export default function PlatformUserManagementPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {paginatedUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No platform users found.
+                  </td>
+                </tr>
+              ) : null}
               {paginatedUsers.map((user) => (
                 <tr key={user.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 text-slate-800 dark:text-slate-200">{user.name}</td>

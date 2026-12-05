@@ -39,7 +39,7 @@ function AdvertisementPreviewContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {availableAds.length > 1 ? (
+          {availableAds.length > 1 && activeAd ? (
             <select
               value={activeAd.id}
               onChange={(e) => setSelectedAdId(e.target.value)}
@@ -64,32 +64,38 @@ function AdvertisementPreviewContent() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {PLACEMENTS.map((placement) => (
-          <div
-            key={placement}
-            className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="mb-4 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{placement}</h2>
-              <StatusBadge label="Ready" />
-            </div>
-
-            <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center dark:border-slate-700 dark:bg-slate-950/60">
-              <Smartphone className="h-8 w-8 text-[#1456db]" />
-              <div className="mt-3 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                {activeAd.clientName} · {placement}
+      {!activeAd ? (
+        <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+          No advertisements created yet. Create an advertisement to preview Meta placements.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {PLACEMENTS.map((placement) => (
+            <div
+              key={placement}
+              className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900"
+            >
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{placement}</h2>
+                <StatusBadge label="Ready" />
               </div>
-              <p className="mt-1.5 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
-                {activeAd.headline}
-              </p>
-              <span className="mt-3 rounded-md border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-                {activeAd.cta}
-              </span>
+
+              <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center dark:border-slate-700 dark:bg-slate-950/60">
+                <Smartphone className="h-8 w-8 text-[#1456db]" />
+                <div className="mt-3 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {activeAd.clientName} · {placement}
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  {activeAd.headline}
+                </p>
+                <span className="mt-3 rounded-md border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                  {activeAd.cta}
+                </span>
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

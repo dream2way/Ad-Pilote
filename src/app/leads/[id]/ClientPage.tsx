@@ -15,8 +15,19 @@ export default function LeadDetailsPage() {
 
   const lead = leads.find((l) => l.id === params.id) ?? leads[0];
   const [note, setNote] = useState("");
-  const [assignee, setAssignee] = useState(lead.assignedTo);
+  const [assignee, setAssignee] = useState(lead?.assignedTo ?? "Unassigned");
   const [assignOpen, setAssignOpen] = useState(false);
+
+  if (!lead) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No lead record found.{" "}
+        <Link href="/leads" className="font-semibold text-[#1456db] hover:underline">
+          Back to Leads
+        </Link>
+      </div>
+    );
+  }
 
   const handleSaveNote = (e: React.FormEvent) => {
     e.preventDefault();

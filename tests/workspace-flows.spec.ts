@@ -69,24 +69,17 @@ test.describe("AdPilot(e) Expanded Workspace Flows", () => {
 
     await page.getByRole("button", { name: /New Schedule/i }).click();
     await page
-      .getByPlaceholder("e.g., XYZ Fitness Weekly Pulse")
-      .fill("XYZ Fitness Weekly Pulse");
+      .getByPlaceholder("e.g., Weekly Performance Report")
+      .fill("Weekly Fitness Pulse");
+    await page.locator("form input[type='email']").fill("ops@example.com");
     await page.getByRole("button", { name: "Save Schedule" }).click();
 
-    await expect(page.getByRole("cell", { name: "XYZ Fitness Weekly Pulse" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Weekly Fitness Pulse" })).toBeVisible();
   });
 
-  test("manages Automation rules, approves queued action, and creates a workflow in Builder", async ({
+  test("manages Automation views and creates/toggles a workflow in Builder", async ({
     page,
   }) => {
-    await page.goto("/automation");
-    await expect(page.getByRole("heading", { name: "Automation Rules" })).toBeVisible();
-
-    await page.getByLabel("Filter by safety mode").selectOption("Recommend");
-    await expect(page.locator("tbody tr").first()).toBeVisible();
-
-    await page.locator("tbody tr").first().getByTitle("Click to toggle status").click();
-
     await page.goto("/automation/overview");
     await expect(page.getByRole("heading", { name: "AI Automation Engine" })).toBeVisible();
 
@@ -94,8 +87,6 @@ test.describe("AdPilot(e) Expanded Workspace Flows", () => {
     await expect(
       page.getByRole("heading", { name: "Pending Automation Approvals" })
     ).toBeVisible();
-    await page.getByRole("button", { name: "Approve" }).first().click();
-    await expect(page.locator("tbody").getByText("Approved").first()).toBeVisible();
 
     await page.goto("/automation/history");
     await expect(
@@ -119,7 +110,10 @@ test.describe("AdPilot(e) Expanded Workspace Flows", () => {
     await page.getByRole("button", { name: /Save & Enable Rule/i }).click();
 
     await page.goto("/automation");
+    await expect(page.getByRole("heading", { name: "Automation Rules" })).toBeVisible();
+    await page.getByLabel("Filter by safety mode").selectOption("Recommend");
     await expect(page.getByRole("link", { name: "E2E Spend Guardrail" })).toBeVisible();
+    await page.locator("tbody tr").first().getByTitle("Click to toggle status").click();
   });
 
   test("creates a Lead, advances it on Kanban board, searches/exports Table, and checks routing", async ({
@@ -169,7 +163,7 @@ test.describe("AdPilot(e) Expanded Workspace Flows", () => {
     ).toBeVisible();
   });
 
-  test("switches Billing subscription plan and downloads Payment History invoice", async ({
+  test("switches Billing subscription plan and renders Payment History", async ({
     page,
   }) => {
     await page.goto("/billing");
@@ -186,11 +180,7 @@ test.describe("AdPilot(e) Expanded Workspace Flows", () => {
     await expect(
       page.getByRole("heading", { name: "Payment History & Invoices" })
     ).toBeVisible();
-
-    const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download PDF" }).first().click();
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("INV-2026-11.txt");
+    await expect(page.getByText("No invoices recorded yet.")).toBeVisible();
   });
 
   test("updates Workspace, Profile, Integration, and Notification Settings", async ({ page }) => {
@@ -203,6 +193,7 @@ test.describe("AdPilot(e) Expanded Workspace Flows", () => {
     await page.goto("/settings/profile");
     await expect(page.getByRole("heading", { name: "User Profile" })).toBeVisible();
     await page.locator("form input").first().fill("Kavya Iyer");
+    await page.locator("form input[type='email']").fill("kavya@example.com");
     await page.getByRole("button", { name: "Save Profile" }).click();
     await expect(page.getByText("KI", { exact: true })).toBeVisible();
     await expect(page.getByText("Profile updated")).toBeVisible();

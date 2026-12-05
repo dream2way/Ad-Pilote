@@ -73,7 +73,7 @@ function WorkflowBuilderEditor({
         setActiveTestStep(null);
         showToast(
           "Workflow test passed",
-          `All ${nodes.length} automation nodes evaluated in Prototype Mode.`
+          `All ${nodes.length} automation nodes evaluated.`
         );
       } else {
         setActiveTestStep(current);
@@ -213,6 +213,15 @@ export default function WorkflowBuilderPage() {
   const { automationRules, updateRuleNodes, showToast } = useAdPilot();
 
   const rule = automationRules.find((r) => r.id === params?.id) ?? automationRules[0];
+
+  if (!rule) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No automation rules created yet. Create a new automation workflow to open the visual
+        builder.
+      </div>
+    );
+  }
 
   return (
     <WorkflowBuilderEditor

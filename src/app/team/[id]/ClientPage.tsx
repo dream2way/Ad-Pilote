@@ -16,7 +16,18 @@ export default function TeamMemberDetailsPage() {
   const member = teamMembers.find((m) => m.id === params.id) ?? teamMembers[0];
   const [roleOpen, setRoleOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const [nextRole, setNextRole] = useState<TeamMember["role"]>(member.role);
+  const [nextRole, setNextRole] = useState<TeamMember["role"]>(member?.role ?? "Analyst");
+
+  if (!member) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No team member found.{" "}
+        <Link href="/team" className="font-semibold text-[#1456db] hover:underline">
+          Back to Team
+        </Link>
+      </div>
+    );
+  }
 
   const activities = member.activities ?? [];
 

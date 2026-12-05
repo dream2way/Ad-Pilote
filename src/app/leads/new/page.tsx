@@ -14,7 +14,7 @@ export default function AddNewLeadPage() {
   const defaultClientId =
     selectedClientId !== "all" && clients.some((c) => c.id === selectedClientId)
       ? selectedClientId
-      : clients[0]?.id ?? "skv-mattress";
+      : clients[0]?.id ?? "default";
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -109,6 +109,7 @@ export default function AddNewLeadPage() {
               onChange={(e) => setClientId(e.target.value)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             >
+              {clients.length === 0 ? <option value="default">General</option> : null}
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}

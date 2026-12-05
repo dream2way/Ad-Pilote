@@ -15,9 +15,9 @@ export default function AdSetsPage() {
   const [placementFilter, setPlacementFilter] = useState("All Placements");
 
   const [name, setName] = useState("");
-  const [campaignId, setCampaignId] = useState(campaigns[0]?.id ?? "cmp_90124");
-  const [audience, setAudience] = useState("Tier-1 Cities · 25-54");
-  const [locations, setLocations] = useState("Mumbai, Pune, Bengaluru, Delhi NCR");
+  const [campaignId, setCampaignId] = useState(campaigns[0]?.id ?? "default-campaign");
+  const [audience, setAudience] = useState("");
+  const [locations, setLocations] = useState("");
   const [ageRange, setAgeRange] = useState("25-54");
   const [placement, setPlacement] = useState("Advantage+");
   const [optimizationGoal, setOptimizationGoal] = useState("Leads");
@@ -46,12 +46,12 @@ export default function AdSetsPage() {
     const parent = campaigns.find((c) => c.id === campaignId) ?? campaigns[0];
     addAdSet({
       name: name.trim(),
-      campaignId: parent.id,
-      campaignName: parent.name,
-      clientId: parent.clientId,
-      clientName: parent.clientName,
-      audience,
-      locations,
+      campaignId: parent?.id ?? "default-campaign",
+      campaignName: parent?.name ?? "Default Campaign",
+      clientId: parent?.clientId ?? "default",
+      clientName: parent?.clientName ?? "General",
+      audience: audience.trim() || "Broad",
+      locations: locations.trim() || "All Locations",
       ageRange,
       gender: "All Genders",
       placement,

@@ -11,50 +11,34 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 export default function AutomationOverviewPage() {
   const { automationRules, executionLogs, pendingApprovalsCount } = useAdPilot();
 
-  const extraRules = automationRules.length - 3;
-  const activeSampleCount = automationRules.filter((r) => r.status === "Active").length;
-  const activeDelta = activeSampleCount - 2; // 2 of 3 initial sample rules are Active
-
-  const totalRulesDisplay = 16 + extraRules;
-  const activeRulesDisplay = 12 + activeDelta;
+  const totalRulesDisplay = automationRules.length;
+  const activeRulesDisplay = automationRules.filter((r) => r.status === "Active").length;
   const activePct = Math.round((activeRulesDisplay / Math.max(totalRulesDisplay, 1)) * 100);
 
-  const extraSuccessfulExecutions = executionLogs
-    .slice(0, Math.max(0, executionLogs.length - 3))
-    .filter((l) => l.executionResult === "Success").length;
-  const successfulExecutionsDisplay = 148 + extraSuccessfulExecutions;
+  const successfulExecutionsDisplay = executionLogs.filter(
+    (l) => l.executionResult === "Success"
+  ).length;
   const successRateDisplay =
-    executionLogs.length === 3
-      ? "98.0%"
-      : `${(
-          (successfulExecutionsDisplay /
-            Math.max(151 + (executionLogs.length - 3), 1)) *
-          100
-        ).toFixed(1)}%`;
-
-  const observeDelta =
-    automationRules.filter((r) => r.safetyMode === "Observe" && r.status === "Active").length - 0;
-  const recommendDelta =
-    automationRules.filter((r) => r.safetyMode === "Recommend" && r.status === "Active").length - 1;
-  const executeDelta =
-    automationRules.filter((r) => r.safetyMode === "Execute" && r.status === "Active").length - 1;
+    executionLogs.length === 0
+      ? "0.0%"
+      : `${((successfulExecutionsDisplay / executionLogs.length) * 100).toFixed(1)}%`;
 
   const safetyModes = [
     {
       mode: "Observe" as const,
-      activeRules: 4 + observeDelta,
+      activeRules: automationRules.filter((r) => r.safetyMode === "Observe" && r.status === "Active").length,
       behavior: "Monitors metrics and sends Slack/Email alerts only",
       guardrail: "Read-only",
     },
     {
       mode: "Recommend" as const,
-      activeRules: 5 + recommendDelta,
+      activeRules: automationRules.filter((r) => r.safetyMode === "Recommend" && r.status === "Active").length,
       behavior: "Generates AI analysis and requests human approval before Meta changes",
       guardrail: "Approval Required",
     },
     {
       mode: "Execute" as const,
-      activeRules: 3 + executeDelta,
+      activeRules: automationRules.filter((r) => r.safetyMode === "Execute" && r.status === "Active").length,
       behavior: "Automatically pauses or adjusts budgets within ±15% daily cap",
       guardrail: "Max ₹10,000/day shift",
     },

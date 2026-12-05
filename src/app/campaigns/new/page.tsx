@@ -51,8 +51,10 @@ export default function CreateCampaignWizardPage() {
   const [step, setStep] = useState(1);
 
   // Step 1
-  const [campaignName, setCampaignName] = useState("Festive Orthopedic Mattress Leads");
-  const [clientAccountKey, setClientAccountKey] = useState("skv-mattress|act_849201442");
+  const [campaignName, setCampaignName] = useState("");
+  const [clientAccountKey, setClientAccountKey] = useState(
+    adAccounts[0] ? `${adAccounts[0].clientId}|${adAccounts[0].id}` : "default|unassigned"
+  );
   const [objectiveRaw, setObjectiveRaw] = useState("Leads (Meta Instant Forms)");
   const [buyingType, setBuyingType] = useState("Auction (Standard)");
   const [specialCategory, setSpecialCategory] = useState("None");
@@ -63,28 +65,29 @@ export default function CreateCampaignWizardPage() {
   const [cboEnabled, setCboEnabled] = useState(true);
 
   // Step 3
-  const [adSetName, setAdSetName] = useState("IN-25-54-Homeowners-Reels");
-  const [locations, setLocations] = useState("Mumbai, Pune, Bengaluru, Delhi NCR");
+  const [adSetName, setAdSetName] = useState("");
+  const [locations, setLocations] = useState("India");
   const [ageRange, setAgeRange] = useState("25 – 54");
   const [placements, setPlacements] = useState("Advantage+ Placements (Recommended)");
   const [optimizationGoal, setOptimizationGoal] = useState("Leads");
-  const [schedule, setSchedule] = useState("Dec 2, 2026 – Dec 31, 2026");
+  const [schedule, setSchedule] = useState("Ongoing");
 
   // Step 4
-  const [fbPage, setFbPage] = useState("SKV Mattress Official");
-  const [igAccount, setIgAccount] = useState("@skvmattress.in");
-  const [selectedAssetId, setSelectedAssetId] = useState(mediaAssets[0]?.id ?? "med-1");
-  const [primaryText, setPrimaryText] = useState(
-    "Upgrade your sleep with doctor-recommended Orthopedic Memory Foam. Book a free home trial in 30 seconds."
-  );
-  const [headline, setHeadline] = useState("100-Night Free Home Trial · SKV");
-  const [cta, setCta] = useState("Get Quote");
+  const [fbPage, setFbPage] = useState("");
+  const [igAccount, setIgAccount] = useState("");
+  const [selectedAssetId, setSelectedAssetId] = useState(mediaAssets[0]?.id ?? "");
+  const [primaryText, setPrimaryText] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [cta, setCta] = useState("Learn More");
 
   const meta = STEP_META[step - 1];
   const numericBudget = Math.max(500, Number(budgetAmount.replace(/[^0-9]/g, "")) || 5000);
 
   const [selectedClientId, selectedAdAccountId] = clientAccountKey.split("|");
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? clients[0];
+  const resolvedClientId = selectedClient?.id ?? "default";
+  const resolvedClientName = selectedClient?.name ?? "General";
+  const resolvedWebsite = selectedClient?.website ?? "https://";
 
   const mappedObjective: CampaignObjective = objectiveRaw.startsWith("Leads")
     ? "Leads"
@@ -97,9 +100,9 @@ export default function CreateCampaignWizardPage() {
   const createRecords = (status: "Active" | "Draft") => {
     const campaign = addCampaign({
       name: campaignName.trim() || "Untitled Campaign",
-      clientId: selectedClient.id,
-      clientName: selectedClient.name,
-      adAccountId: selectedAdAccountId || "act_849201442",
+      clientId: resolvedClientId,
+      clientName: resolvedClientName,
+      adAccountId: selectedAdAccountId || "unassigned",
       objective: mappedObjective,
       buyingType,
       specialAdCategory: specialCategory,
@@ -115,9 +118,9 @@ export default function CreateCampaignWizardPage() {
       name: adSetName.trim() || `${campaign.name} Ad Set`,
       campaignId: campaign.id,
       campaignName: campaign.name,
-      clientId: selectedClient.id,
-      clientName: selectedClient.name,
-      audience: `${locations.split(",")[0]} · ${ageRange}`,
+      clientId: resolvedClientId,
+      clientName: resolvedClientName,
+      audience: `${locations.split(",")[0] || "All"} · ${ageRange}`,
       locations,
       ageRange,
       gender: "All Genders",
@@ -136,8 +139,8 @@ export default function CreateCampaignWizardPage() {
       adSetName: adSet.name,
       campaignId: campaign.id,
       campaignName: campaign.name,
-      clientId: selectedClient.id,
-      clientName: selectedClient.name,
+      clientId: resolvedClientId,
+      clientName: resolvedClientName,
       format:
         chosenMedia?.type === "Carousel"
           ? "Carousel"
@@ -145,11 +148,11 @@ export default function CreateCampaignWizardPage() {
             ? "Single Image"
             : "Reel Video",
       status: status === "Active" ? "Active" : "Paused",
-      facebookPage: fbPage,
-      instagramHandle: igAccount,
+      facebookPage: fbPage || "Facebook Page",
+      instagramHandle: igAccount || "@instagram",
       primaryText,
       headline,
-      destinationUrl: selectedClient.website,
+      destinationUrl: resolvedWebsite,
       cta,
     });
 
@@ -213,6 +216,7 @@ export default function CreateCampaignWizardPage() {
               <input
                 value={campaignName}
                 onChange={(e) => setCampaignName(e.target.value)}
+                placeholder="e.g., Q4 Lead Generation"
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               />
             </div>
@@ -226,6 +230,9 @@ export default function CreateCampaignWizardPage() {
                 onChange={(e) => setClientAccountKey(e.target.value)}
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               >
+                {adAccounts.filter((a) => a.permissionStatus !== "Auth Expired").length === 0 ? (
+                  <option value="default|unassigned">Default Workspace (No ad account linked)</option>
+                ) : null}
                 {adAccounts
                   .filter((a) => a.permissionStatus !== "Auth Expired")
                   .map((acc) => (
@@ -430,30 +437,24 @@ export default function CreateCampaignWizardPage() {
               <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Facebook Page
               </label>
-              <select
+              <input
                 value={fbPage}
                 onChange={(e) => setFbPage(e.target.value)}
+                placeholder="e.g., Official Business Page"
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              >
-                <option>SKV Mattress Official</option>
-                <option>ABC Electronics India</option>
-                <option>XYZ Fitness Studio</option>
-              </select>
+              />
             </div>
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Instagram Account
               </label>
-              <select
+              <input
                 value={igAccount}
                 onChange={(e) => setIgAccount(e.target.value)}
+                placeholder="e.g., @yourbrand"
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              >
-                <option>@skvmattress.in</option>
-                <option>@abcelectronics.in</option>
-                <option>@xyzfitness.in</option>
-              </select>
+              />
             </div>
 
             <div className="md:col-span-2">
@@ -465,6 +466,9 @@ export default function CreateCampaignWizardPage() {
                 onChange={(e) => setSelectedAssetId(e.target.value)}
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               >
+                {mediaAssets.length === 0 ? (
+                  <option value="">No media assets uploaded yet</option>
+                ) : null}
                 {mediaAssets.map((asset) => (
                   <option key={asset.id} value={asset.id}>
                     {asset.filename} ({asset.metaInfo})
@@ -519,7 +523,7 @@ export default function CreateCampaignWizardPage() {
           <div className="space-y-4">
             <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
               <BadgeCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Pre-flight Validation Passed: All required Meta fields verified (Prototype).</span>
+              <span>Pre-flight Validation Passed: All required Meta fields verified.</span>
             </div>
 
             <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/50 p-5 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-950/50">

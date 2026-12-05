@@ -50,6 +50,12 @@ export default function AIRecommendationsPage() {
       <AIInsightsTabs active="recommendations" />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {visibleRecommendations.length === 0 ? (
+          <div className="col-span-full rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+            No AI recommendations yet. Connect a Meta ad account or create campaigns to run AI
+            optimization scans.
+          </div>
+        ) : null}
         {visibleRecommendations.map((rec) => (
           <div
             key={rec.id}

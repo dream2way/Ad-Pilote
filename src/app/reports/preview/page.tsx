@@ -10,7 +10,7 @@ import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
 function ReportPreviewContent() {
   const searchParams = useSearchParams();
   const reportId = searchParams.get("reportId");
-  const { reports, clients, campaigns, showToast, sendReportEmail } = useAdPilot();
+  const { reports, clients, campaigns, selectedAgency, showToast, sendReportEmail } = useAdPilot();
 
   const report = reports.find((r) => r.id === reportId) ?? reports[0];
   const matchedClient =
@@ -33,13 +33,10 @@ function ReportPreviewContent() {
     : Math.round(adSpend / Math.max(leads, 1));
   const roas = matchedClient ? matchedClient.roas : 4.2;
 
-  const clientTitle = matchedClient?.name ?? "Dream2Way Agency";
-  const recipientEmail = matchedClient?.email ?? "aarav@dream2way.in";
-  const periodLabel = report?.dateRange.includes("Nov") ? "Nov 2026" : report?.dateRange ?? "Nov 2026";
-  const cardHeadline =
-    report?.id === "rep-1" || !report
-      ? `${clientTitle} — Monthly Meta Ads Report`
-      : report.title;
+  const clientTitle = matchedClient?.name ?? selectedAgency;
+  const recipientEmail = matchedClient?.email ?? "";
+  const periodLabel = report?.dateRange ?? "Current Period";
+  const cardHeadline = report?.title ?? `${clientTitle} — Meta Ads Report`;
 
   const handleDownload = () => {
     if (report?.format === "CSV" || report?.format === "Excel (.xlsx)") {
@@ -77,8 +74,7 @@ function ReportPreviewContent() {
             Report Preview — {clientTitle} ({periodLabel})
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            White-background client presentation layout with Dream2Way Digital / AdPilot(e)
-            branding.
+            White-background client presentation layout with {selectedAgency} / AdPilot(e) branding.
           </p>
         </div>
 
@@ -114,12 +110,12 @@ function ReportPreviewContent() {
           <div>
             <h2 className="text-base font-bold text-slate-900">{cardHeadline}</h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Prepared by Dream2Way Digital · Powered by AdPilot(e)
+              Prepared by {selectedAgency} · Powered by AdPilot(e)
             </p>
           </div>
 
           <span className="rounded-full bg-[#eef4ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#1456db]">
-            Sample Report
+            Client Report
           </span>
         </div>
 

@@ -38,6 +38,7 @@ test.describe("AdPilot(e) Smoke & Core Flows", () => {
       page.getByRole("heading", { name: /Create Campaign – Step 1: Campaign Information/i })
     ).toBeVisible();
 
+    await page.getByPlaceholder("e.g., Q4 Lead Generation").fill("Q4 Lead Generation");
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(
       page.getByRole("heading", { name: /Create Campaign – Step 2: Budget/i })
@@ -60,7 +61,7 @@ test.describe("AdPilot(e) Smoke & Core Flows", () => {
     await expect(page.getByText(/Pre-flight Validation Passed/i)).toBeVisible();
   });
 
-  test("loads Platform Admin Dashboard and all admin subpages with interactive modals", async ({
+  test("loads Platform Admin Dashboard and all admin subpages cleanly", async ({
     page,
   }) => {
     await page.goto("/admin");
@@ -68,39 +69,35 @@ test.describe("AdPilot(e) Smoke & Core Flows", () => {
 
     await page.goto("/admin/users");
     await expect(page.getByRole("heading", { name: "Platform User Management" })).toBeVisible();
-    await page.getByRole("button", { name: "Inspect" }).first().click();
-    await expect(page.getByRole("heading", { name: /Inspect User/i })).toBeVisible();
-    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("No platform users found.")).toBeVisible();
 
     await page.goto("/admin/organizations");
     await expect(page.getByRole("heading", { name: "Organization Management" })).toBeVisible();
-    await expect(page.getByRole("cell", { name: "Dream2Way Digital" })).toBeVisible();
+    await expect(page.getByText("No tenant organizations found.")).toBeVisible();
 
     await page.goto("/admin/subscriptions");
     await expect(
       page.getByRole("heading", { name: "Platform Subscription Management" })
     ).toBeVisible();
-    await page.getByRole("button", { name: "Manage" }).first().click();
-    await expect(page.getByRole("heading", { name: /Manage Subscription/i })).toBeVisible();
-    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("No tenant subscriptions found.")).toBeVisible();
 
     await page.goto("/admin/api-usage");
     await expect(
       page.getByRole("heading", { name: "Meta Marketing API Usage Monitoring" })
     ).toBeVisible();
-    await expect(page.getByText("1,42,800")).toBeVisible();
+    await expect(page.getByText("24h API Calls")).toBeVisible();
 
     await page.goto("/admin/ai-usage");
     await expect(page.getByRole("heading", { name: "AI Usage Monitoring" })).toBeVisible();
-    await expect(page.getByText("84,200")).toBeVisible();
+    await expect(page.getByText("AI Queries (30d)")).toBeVisible();
 
     await page.goto("/admin/system-health");
     await expect(page.getByRole("heading", { name: "System Health Monitoring" })).toBeVisible();
-    await expect(page.getByText("Meta Insights Sync Worker")).toBeVisible();
+    await expect(page.getByText("No service telemetry connected yet.")).toBeVisible();
 
     await page.goto("/admin/logs");
     await expect(page.getByRole("heading", { name: "Platform Activity Logs" })).toBeVisible();
-    await expect(page.getByText("Meta Marketing API v21.0 schema check passed")).toBeVisible();
+    await expect(page.getByText("No platform activity events recorded yet.")).toBeVisible();
   });
 
   test("uploads a new media asset in Media Library", async ({ page }) => {
@@ -108,7 +105,7 @@ test.describe("AdPilot(e) Smoke & Core Flows", () => {
     await expect(page.getByRole("heading", { name: "Media Library" })).toBeVisible();
 
     await page.getByRole("button", { name: /Upload Media/i }).click();
-    await page.getByPlaceholder("e.g., SKV_Winter_Comfort_Reel.mp4").fill("SVT_Launch_Smoke_Test.mp4");
+    await page.getByPlaceholder("e.g., Brand_Launch_Reel.mp4").fill("SVT_Launch_Smoke_Test.mp4");
     await page.locator("form").getByRole("button", { name: "Upload Media" }).click();
 
     await expect(page.getByRole("link", { name: /SVT_Launch_Smoke_Test\.mp4/ })).toBeVisible();

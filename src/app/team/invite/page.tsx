@@ -25,10 +25,10 @@ export default function InviteTeamMemberPage() {
         : undefined;
     const assigned =
       role === "Organization Owner"
-        ? ["All Clients (14)"]
+        ? ["All Clients"]
         : activeClient
           ? [activeClient]
-          : ["SKV Mattress"];
+          : [clients[0]?.name ?? "General"];
 
     inviteTeamMember({
       name: name.trim(),
@@ -89,7 +89,7 @@ export default function InviteTeamMemberPage() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="neha@dream2way.in"
+              placeholder="name@company.com"
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>

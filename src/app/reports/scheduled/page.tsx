@@ -19,9 +19,9 @@ export default function ScheduledReportsPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState("");
-  const [clientId, setClientId] = useState(clients[0]?.id ?? "skv-mattress");
+  const [clientId, setClientId] = useState(clients[0]?.id ?? "all");
   const [frequency, setFrequency] = useState("Every Monday 09:00");
-  const [recipients, setRecipients] = useState(clients[0]?.email ?? "rohan@skvmattress.in");
+  const [recipients, setRecipients] = useState(clients[0]?.email ?? "");
   const [format, setFormat] = useState<ScheduledReport["format"]>("PDF");
 
   const visibleSchedules = useMemo(() => {
@@ -35,8 +35,8 @@ export default function ScheduledReportsPage() {
     const client = clients.find((c) => c.id === clientId) ?? clients[0];
     addScheduledReport({
       name: name.trim(),
-      clientId: client.id,
-      clientName: client.name,
+      clientId: client?.id ?? "all",
+      clientName: client?.name ?? "All Clients",
       frequency,
       recipients: recipients.trim(),
       format,
@@ -167,7 +167,7 @@ export default function ScheduledReportsPage() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g., XYZ Fitness Weekly Pulse"
+                  placeholder="e.g., Weekly Performance Report"
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 />
               </div>
@@ -186,6 +186,7 @@ export default function ScheduledReportsPage() {
                     }}
                     className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   >
+                    {clients.length === 0 ? <option value="all">All Clients</option> : null}
                     {clients.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}

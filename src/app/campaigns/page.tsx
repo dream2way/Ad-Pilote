@@ -13,8 +13,7 @@ import { formatIndianNumber, formatINR } from "@/lib/format";
 export default function CampaignsPage() {
   const {
     filteredCampaigns,
-    selectedClientId,
-    selectedAccountId,
+    clients,
     toggleCampaignStatus,
     duplicateCampaign,
   } = useAdPilot();
@@ -40,24 +39,16 @@ export default function CampaignsPage() {
     });
   }, [filteredCampaigns, search, statusFilter]);
 
-  const isPortfolioDefault =
-    selectedClientId === "all" && selectedAccountId === "all" && filteredCampaigns.length === 5;
-  const totalCampaignsVal = isPortfolioDefault ? 18 : filteredCampaigns.length;
-  const activeCount = isPortfolioDefault
-    ? 11
-    : filteredCampaigns.filter((c) => c.status === "Active").length;
+  const totalCampaignsVal = filteredCampaigns.length;
+  const activeCount = filteredCampaigns.filter((c) => c.status === "Active").length;
   const pausedCount = filteredCampaigns.filter((c) => c.status === "Paused").length;
   const draftCount = filteredCampaigns.filter((c) => c.status === "Draft").length;
-  const pausedDraftTotal = isPortfolioDefault ? 7 : pausedCount + draftCount;
-  const pausedDisplay = isPortfolioDefault ? 5 : pausedCount;
-  const draftDisplay = isPortfolioDefault ? 2 : draftCount;
+  const pausedDraftTotal = pausedCount + draftCount;
+  const pausedDisplay = pausedCount;
+  const draftDisplay = draftCount;
 
-  const totalSpend = isPortfolioDefault
-    ? 485200
-    : filteredCampaigns.reduce((s, c) => s + c.spent, 0);
-  const totalLeads = isPortfolioDefault
-    ? 1482
-    : filteredCampaigns.reduce((s, c) => s + c.results, 0);
+  const totalSpend = filteredCampaigns.reduce((s, c) => s + c.spent, 0);
+  const totalLeads = filteredCampaigns.reduce((s, c) => s + c.results, 0);
 
   return (
     <div className="space-y-5">
@@ -87,7 +78,7 @@ export default function CampaignsPage() {
         <KpiCard
           label="Total Campaigns"
           value={String(totalCampaignsVal)}
-          subtitle="Across 4 clients"
+          subtitle={`Across ${clients.length} client(s)`}
           icon={<Megaphone className="h-4 w-4" />}
         />
         <KpiCard

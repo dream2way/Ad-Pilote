@@ -69,7 +69,7 @@ export default function SubscriptionPlansPage() {
   const handleSelectPlan = (plan: SubscriptionPlan) => {
     if (plan.id === activePlan) return;
     setActivePlan(plan.id);
-    showToast("Subscription tier updated", `Switched workspace plan to ${plan.name} (Prototype Mode).`);
+    showToast("Subscription tier updated", `Switched workspace plan to ${plan.name}.`);
   };
 
   return (

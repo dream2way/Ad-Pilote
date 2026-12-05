@@ -12,18 +12,12 @@ import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
 
 export default function AdAnalyticsPage() {
-  const { filteredAds, selectedClientId, selectedAccountId, showToast } = useAdPilot();
-  const rows = filteredAds.slice(0, 2);
+  const { filteredAds, showToast } = useAdPilot();
+  const rows = filteredAds;
 
-  const isDefault = selectedClientId === "all" && selectedAccountId === "all";
-  const activeAdsCount = isDefault
-    ? 42
-    : filteredAds.filter((a) => a.status === "Active").length;
-  const topCtr = isDefault
-    ? "3.31%"
-    : rows.length > 0
-      ? `${Math.max(...rows.map((a) => a.ctr)).toFixed(2)}%`
-      : "0.00%";
+  const activeAdsCount = filteredAds.filter((a) => a.status === "Active").length;
+  const topCtr =
+    rows.length > 0 ? `${Math.max(...rows.map((a) => a.ctr)).toFixed(2)}%` : "0.00%";
 
   const handleExport = () => {
     downloadCSV(
@@ -73,18 +67,18 @@ export default function AdAnalyticsPage() {
         />
         <KpiCard
           label="Avg. Video Watch"
-          value="41%"
+          value="0%"
           icon={<PlayCircle className="h-4 w-4" />}
         />
         <KpiCard
           label="Best Ad CPL"
-          value="₹206"
+          value="—"
           icon={<Coins className="h-4 w-4" />}
         />
       </div>
 
       <AnalyticsTrendCard
-        title="Ad Analytics Trend (Sample)"
+        title="Ad Analytics Trend"
         primary={{
           label: "Link Clicks",
           color: "#0f4c81",

@@ -27,7 +27,7 @@ export function KpiCard({
   badge,
   badgeTone = "green",
   badgeTrend = "none",
-  subtitle = "Sample period",
+  subtitle = "",
   valueColor = "default",
   icon,
   tooltip,

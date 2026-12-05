@@ -84,7 +84,7 @@ interface PersistedState {
   appliedDiagnosticIds: string[];
 }
 
-const STORAGE_KEY = "adpilote_prototype_state_v1";
+const STORAGE_KEY = "adpilote_workspace_state_v1";
 const THEME_KEY = "adpilote_theme_v1";
 
 function getInitialPersistedState(): PersistedState {
@@ -111,7 +111,7 @@ function getInitialPersistedState(): PersistedState {
     integrationSettings: {
       autoSyncInsights: true,
       instantLeadWebhook: true,
-      webhookUrl: "https://api.dream2way.in/webhooks/meta-leads",
+      webhookUrl: "",
     },
     appliedDiagnosticIds: [],
   };
@@ -293,7 +293,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     stateListeners.forEach((l) => l());
   };
 
-  const [selectedAgency, setSelectedAgency] = useState("Dream2Way Digital");
+  const [selectedAgency, setSelectedAgency] = useState("AdPilot Workspace");
   const [selectedClientId, setSelectedClientId] = useState("all");
   const [selectedAccountId, setSelectedAccountId] = useState("all");
   const [dateRange, setDateRange] = useState("Last 30 Days (Nov 2 – Dec 1)");
@@ -354,7 +354,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     stateListeners.forEach((l) => l());
     setSelectedClientId("all");
     setSelectedAccountId("all");
-    showToast("Demo data restored", "All sample campaigns, leads, and rules were reset.");
+    showToast("Workspace reset", "All local workspace records were cleared.");
   };
 
   const filteredAccounts = useMemo(() => {
@@ -435,9 +435,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Created isolated client workspace: ${created.name}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -465,9 +465,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Manual insights sync triggered for ${accountId}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -488,9 +488,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Re-authorized Meta OAuth permissions for ${accountId}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -509,9 +509,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Disconnected Meta OAuth token for ${accountId}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Warning",
         },
         ...prev.securityLogs,
@@ -530,12 +530,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     const newId = `act_${Math.floor(100000000 + Math.random() * 899999999)}`;
     const matchedClient =
       state.clients.find((c) => c.id === clientId) ?? state.clients[0];
+    const resolvedClientId = matchedClient?.id ?? (clientId || "default");
+    const resolvedClientName = matchedClient?.name ?? "Default Workspace";
     const newAccount: MetaAdAccount = {
       id: newId,
       name: adAccountLabel.split("(")[0].trim() || "New Meta Account",
       businessPortfolio: businessPortfolio.split("(")[0].trim(),
-      clientId: matchedClient.id,
-      clientName: matchedClient.name,
+      clientId: resolvedClientId,
+      clientName: resolvedClientName,
       currency: "INR (₹)",
       timezone: "Asia/Kolkata",
       lastSync: "Just now",
@@ -566,7 +568,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       adAccounts: [newAccount, ...prev.adAccounts],
       clients: prev.clients.map((c) =>
-        c.id === matchedClient.id
+        c.id === resolvedClientId
           ? { ...c, adAccountsCount: c.adAccountsCount + 1 }
           : c
       ),
@@ -574,9 +576,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
-          event: `Authorized Meta Ad Account ${newAccount.name} (${newId}) for ${matchedClient.name}`,
-          ipAddress: "103.21.124.18",
+          actor: "Workspace User",
+          event: `Authorized Meta Ad Account ${newAccount.name} (${newId}) for ${resolvedClientName}`,
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -584,7 +586,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     }));
     showToast(
       "Meta Connection Confirmed",
-      `${newAccount.name} linked to ${matchedClient.name} in Prototype Mode.`
+      `${newAccount.name} linked to ${resolvedClientName}.`
     );
   };
 
@@ -620,7 +622,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       campaigns: [created, ...prev.campaigns],
     }));
     showToast(
-      created.status === "Draft" ? "Campaign draft saved" : "Campaign submitted (Prototype)",
+      created.status === "Draft" ? "Campaign draft saved" : "Campaign submitted",
       `${created.name} added to ${created.clientName}.`
     );
     return created;
@@ -635,15 +637,15 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Updated campaign ${patch.name ?? existing?.name ?? id} (${id})`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
       ],
     }));
-    showToast("Campaign updated", "Changes saved in prototype workspace.");
+    showToast("Campaign updated", "Changes saved.");
   };
 
   const toggleCampaignStatus = (id: string) => {
@@ -660,9 +662,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Set campaign ${existing?.name ?? id} (${id}) status to ${nextStatus}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -694,9 +696,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Duplicated campaign ${source.name} as ${copy.id} (Draft)`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -726,9 +728,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Created ad set ${created.name} under ${created.campaignName}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -747,9 +749,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Updated ad set ${patch.name ?? existing?.name ?? id}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -768,9 +770,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Set ad set ${existing?.name ?? id} status to ${nextStatus}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -797,9 +799,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Created advertisement ${created.name} for ${created.clientName}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -818,9 +820,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Updated creative copy for ${patch.name ?? existing?.name ?? id}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -839,9 +841,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Set advertisement ${existing?.name ?? id} status to ${nextStatus}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -863,9 +865,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Uploaded creative asset ${created.filename} (${created.type}) for ${created.clientName}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -885,9 +887,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Deleted media asset ${existing.filename} from ${existing.clientName}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Warning",
         },
         ...prev.securityLogs,
@@ -917,9 +919,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Applied AI recommendation: ${rec?.title ?? id}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -939,9 +941,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Dismissed AI recommendation: ${rec?.title ?? id}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -957,7 +959,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         r.status === "Dismissed" ? { ...r, status: "Pending" } : r
       ),
     }));
-    showToast("AI Scan complete", "Analyzed 4 connected Meta accounts for fresh opportunities.");
+    showToast("AI Scan complete", `Scanned ${state.adAccounts.length} connected Meta account(s).`);
   };
 
   const applyBudgetAllocation = (monthlyBudget: number, priority: string) => {
@@ -967,9 +969,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Applied AI Budget Planner split (${formatINR(monthlyBudget)}/mo · ${priority})`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -994,9 +996,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Set automation rule ${existing?.name ?? id} status to ${nextStatus}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1032,9 +1034,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Created automation workflow ${created.name} (${created.safetyMode})`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1055,9 +1057,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Saved & enabled workflow nodes for ${existing?.name ?? id}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1087,7 +1089,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                   action: item.proposedAction,
                   approvalStatus: "Approved" as const,
                   executionResult: "Success" as const,
-                  details: "Approved by Aarav Sharma",
+                  details: "Approved by Workspace User",
                 }
               : l
           )
@@ -1100,7 +1102,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
               action: item.proposedAction,
               approvalStatus: "Approved" as const,
               executionResult: "Success" as const,
-              details: "Approved by Aarav Sharma",
+              details: "Approved by Workspace User",
             },
             ...prev.executionLogs,
           ];
@@ -1121,16 +1123,16 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           {
             id: `sec-${Date.now()}`,
             timestamp: "Just now",
-            actor: "Aarav Sharma",
+            actor: "Workspace User",
             event: `Approved automation action "${item.proposedAction}" for ${item.campaignName}`,
-            ipAddress: "103.21.124.18",
+            ipAddress: "—",
             severity: "Info",
           },
           ...prev.securityLogs,
         ],
       };
     });
-    showToast("Action approved", `${item.proposedAction} executed in prototype.`);
+    showToast("Action approved", `${item.proposedAction} executed.`);
   };
 
   const rejectPendingAction = (id: string) => {
@@ -1154,7 +1156,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                   action: item.proposedAction,
                   approvalStatus: "Rejected" as const,
                   executionResult: "Rejected" as const,
-                  details: "Rejected by Aarav Sharma",
+                  details: "Rejected by Workspace User",
                 }
               : l
           )
@@ -1167,7 +1169,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
               action: item.proposedAction,
               approvalStatus: "Rejected" as const,
               executionResult: "Rejected" as const,
-              details: "Rejected by Aarav Sharma",
+              details: "Rejected by Workspace User",
             },
             ...prev.executionLogs,
           ];
@@ -1182,9 +1184,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           {
             id: `sec-${Date.now()}`,
             timestamp: "Just now",
-            actor: "Aarav Sharma",
+            actor: "Workspace User",
             event: `Rejected automation action "${item.proposedAction}" for ${item.campaignName}`,
-            ipAddress: "103.21.124.18",
+            ipAddress: "—",
             severity: "Info",
           },
           ...prev.securityLogs,
@@ -1202,28 +1204,30 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     campaignName,
   }) => {
     const client = state.clients.find((c) => c.id === clientId) || state.clients[0];
-    const clientCampaign = state.campaigns.find((c) => c.clientId === client.id);
-    const resolvedCampaign = campaignName || clientCampaign?.name || "Manual Agency Entry";
+    const resolvedClientId = client?.id ?? (clientId || "default");
+    const resolvedClientName = client?.name ?? "General";
+    const clientCampaign = state.campaigns.find((c) => c.clientId === resolvedClientId);
+    const resolvedCampaign = campaignName || clientCampaign?.name || "Manual Entry";
     const created: Lead = {
       id: `lead-${Date.now()}`,
       name,
       phone,
-      email: email || "not-provided@example.in",
+      email: email || "",
       source: "Manual Entry",
-      clientId: client.id,
-      clientName: client.name,
+      clientId: resolvedClientId,
+      clientName: resolvedClientName,
       campaignName: resolvedCampaign,
       adName: "Direct Workspace Lead",
-      assignedTo: "Ananya Rao",
+      assignedTo: "Unassigned",
       status: "New",
-      estimatedValue: 32000,
+      estimatedValue: 0,
       capturedAgo: "Just now",
-      followUpDate: "Dec 3, 2026 · 11:00 IST",
+      followUpDate: "Not scheduled",
       activities: [
         {
           id: `act-${Date.now()}`,
           timestamp: "Just now",
-          text: `Lead manually recorded in ${client.name} workspace.`,
+          text: `Lead manually recorded in ${resolvedClientName} workspace.`,
         },
       ],
     };
@@ -1234,15 +1238,15 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
-          event: `Added lead ${created.name} for ${client.name}`,
-          ipAddress: "103.21.124.18",
+          actor: "Workspace User",
+          event: `Added lead ${created.name} for ${resolvedClientName}`,
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
       ],
     }));
-    showToast("Lead added", `${created.name} added to ${client.name}.`);
+    showToast("Lead added", `${created.name} added to ${resolvedClientName}.`);
     return created;
   };
 
@@ -1271,9 +1275,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Moved lead ${existing?.name ?? leadId} to stage ${stage}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1309,9 +1313,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Assigned lead ${existing?.name ?? leadId} to ${assignee}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1411,9 +1415,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `msg-${Date.now()}`,
           sender: "assistant",
-          timestamp: "Sample 30d Sync",
+          timestamp: "Just now",
           content:
-            "Hello! I'm **AdPilot AI**. Ask me about your Meta ad spend, CPL spikes, creative fatigue, or client budget splits across Dream2Way Digital.",
+            "Hello! I'm **AdPilot AI**. Connect a Meta ad account or create campaigns to analyze spend, CPL, and creative performance.",
         },
       ],
     };
@@ -1433,33 +1437,41 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     const activeAccountsCount = filteredAccounts.filter(
       (a) => a.permissionStatus !== "Auth Expired"
     ).length;
-    const topRoasCampaign =
-      [...scopeCampaigns].sort((a, b) => b.roas - a.roas)[0] ?? state.campaigns[0];
-    const highestCplCampaign =
-      [...scopeCampaigns].filter((c) => c.cpl > 0).sort((a, b) => b.cpl - a.cpl)[0] ??
-      state.campaigns[1];
+    const topRoasCampaign = [...scopeCampaigns].sort((a, b) => b.roas - a.roas)[0];
+    const highestCplCampaign = [...scopeCampaigns]
+      .filter((c) => c.cpl > 0)
+      .sort((a, b) => b.cpl - a.cpl)[0];
     const topAd = [...state.ads].sort((a, b) => b.ctr - a.ctr)[0];
+    const totalScopeSpend = scopeCampaigns.reduce((sum, c) => sum + c.spent, 0);
 
-    let replyText = `Across ${Math.max(activeAccountsCount, 1)} connected Meta accounts (₹4,85,200 total spend), **${topRoasCampaign.name}** (${topRoasCampaign.clientName}) leads with **${topRoasCampaign.roas.toFixed(1)}x ROAS** and **₹${topRoasCampaign.cpl} CPL**. Meanwhile, **${highestCplCampaign.name}** (${highestCplCampaign.clientName}) shows an elevated CPL at **₹${highestCplCampaign.cpl}**.`;
-    let rec: AIChatThread["messages"][number]["recommendation"] | undefined = {
-      estimateText:
-        "Estimate: Reallocating ₹15,000/wk to high-CTR IG Reels cuts blended CPL by ~12% (84% confidence).",
-      actionLabel: "Apply Recommendation",
-      applied: false,
-    };
+    let replyText =
+      scopeCampaigns.length === 0
+        ? "No campaigns or Meta ad accounts are active yet. Connect a Meta ad account or create your first campaign to analyze performance."
+        : `Across ${activeAccountsCount} connected Meta account(s) (${formatINR(totalScopeSpend)} total spend), **${topRoasCampaign.name}** (${topRoasCampaign.clientName}) has **${topRoasCampaign.roas.toFixed(1)}x ROAS** and **${formatINR(topRoasCampaign.cpl)} CPL**.`;
+    let rec: AIChatThread["messages"][number]["recommendation"] | undefined =
+      scopeCampaigns.length > 0
+        ? {
+            estimateText:
+              "Review placement & budget allocation across your active campaigns.",
+            actionLabel: "Apply Recommendation",
+            applied: false,
+          }
+        : undefined;
 
-    if (lower.includes("best") || lower.includes("top")) {
-      replyText = `**${topRoasCampaign.name}** (${topRoasCampaign.clientName}) is your top campaign with **${topRoasCampaign.roas.toFixed(1)}x ROAS**, **${topRoasCampaign.results} ${topRoasCampaign.resultsUnit.toLowerCase()}**, and **₹${topRoasCampaign.cpl} CPL**. Its **${topAd?.name ?? "Ortho-Foam-Video-15s"}** creative leads at **${(topAd?.ctr ?? 3.31).toFixed(2)}% CTR** and **${(topAd?.thumbstopRate ?? 38.4).toFixed(1)}% thumbstop rate**.`;
+    if (topRoasCampaign && (lower.includes("best") || lower.includes("top"))) {
+      replyText = `**${topRoasCampaign.name}** (${topRoasCampaign.clientName}) is your top campaign with **${topRoasCampaign.roas.toFixed(1)}x ROAS**, **${topRoasCampaign.results} ${topRoasCampaign.resultsUnit.toLowerCase()}**, and **${formatINR(topRoasCampaign.cpl)} CPL**.${topAd ? ` Top creative: **${topAd.name}** at **${topAd.ctr.toFixed(2)}% CTR**.` : ""}`;
       rec = {
-        estimateText: `Estimate: Increasing ${topRoasCampaign.name} budget +15% (to ₹${Math.round(topRoasCampaign.dailyBudget * 1.15).toLocaleString("en-IN")}/day) yields ~82 additional monthly leads.`,
+        estimateText: `Consider scaling ${topRoasCampaign.name} daily budget (+15% to ${formatINR(Math.round(topRoasCampaign.dailyBudget * 1.15))}/day).`,
         actionLabel: "Apply Recommendation",
         applied: false,
       };
-    } else if (lower.includes("cpl") || lower.includes("highest")) {
-      replyText = `**${highestCplCampaign.name}** (${highestCplCampaign.clientName}) has the highest CPL at **₹${highestCplCampaign.cpl}** (target ₹260) due to high ad frequency (**${highestCplCampaign.frequency.toFixed(1)}**) and a low **0.64% CTR** on Audience Network placements.`;
+    } else if (highestCplCampaign && (lower.includes("cpl") || lower.includes("highest"))) {
+      replyText = `**${highestCplCampaign.name}** (${highestCplCampaign.clientName}) currently has the highest CPL at **${formatINR(highestCplCampaign.cpl)}** (frequency **${highestCplCampaign.frequency.toFixed(1)}**).`;
     } else if (lower.includes("wasted") || lower.includes("waste")) {
       replyText =
-        "AdPilot AI detected **₹18,400** (3.8% of total spend) in inefficient placements—primarily Audience Network inventory on ABC Electronics and fatigued retargeting carousels on XYZ Fitness (frequency 4.1).";
+        scopeCampaigns.length === 0
+          ? "No spend data is available yet to audit wasted ad spend."
+          : `Audited ${scopeCampaigns.length} active campaign(s) totaling ${formatINR(totalScopeSpend)} in spend. Review high-frequency or low-CTR ad sets in Analytics for optimization.`;
     }
 
     const userMsg = {
@@ -1471,7 +1483,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     const aiMsg = {
       id: `a-${Date.now() + 1}`,
       sender: "assistant" as const,
-      timestamp: "Data: Sample 30d Sync",
+      timestamp: "Just now",
       content: replyText,
       recommendation: rec,
     };
@@ -1510,9 +1522,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Applied AdPilot AI recommendation from thread "${thread?.title ?? threadId}"`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1530,9 +1542,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Applied AI diagnostic optimization for ${campaignName}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1570,7 +1582,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           id: `ta-${Date.now()}`,
           timestamp: "Just now",
           action: "Workspace Invite Sent",
-          workspace: "Dream2Way Digital",
+          workspace: selectedAgency,
           target: `Role: ${role}`,
         },
       ],
@@ -1582,9 +1594,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Invited ${name} (${email}) as ${role}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1613,7 +1625,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                   id: `ta-${Date.now()}`,
                   timestamp: "Just now",
                   action: "Role Updated",
-                  workspace: "Dream2Way Digital",
+                  workspace: selectedAgency,
                   target: role,
                 },
                 ...(m.activities ?? []),
@@ -1625,9 +1637,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Changed role for ${existing?.name ?? id} to ${role}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1646,9 +1658,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Removed team member ${existing.name} (${existing.email})`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Warning",
         },
         ...prev.securityLogs,
@@ -1665,9 +1677,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: "Updated Role & Permission Matrix capability flags",
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1704,9 +1716,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Generated report "${created.title}" (${created.format})`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1729,9 +1741,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Scheduled report "${created.name}" (${created.frequency}) for ${created.recipients}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1754,9 +1766,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Set scheduled report ${existing?.name ?? id} status to ${nextStatus}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1772,9 +1784,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Aarav Sharma",
+          actor: "Workspace User",
           event: `Emailed report "${reportTitle}" to ${recipientEmail}`,
-          ipAddress: "103.21.124.18",
+          ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,

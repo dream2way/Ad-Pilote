@@ -12,28 +12,20 @@ import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatINR } from "@/lib/format";
 
 export default function CampaignAnalyticsPage() {
-  const { filteredCampaigns, selectedClientId, selectedAccountId, showToast } = useAdPilot();
-  const rows = filteredCampaigns.slice(0, 2);
+  const { filteredCampaigns, showToast } = useAdPilot();
+  const rows = filteredCampaigns;
 
-  const isDefault = selectedClientId === "all" && selectedAccountId === "all";
-  const activeCount = isDefault
-    ? 11
-    : filteredCampaigns.filter((c) => c.status === "Active").length;
-  const avgCpm = isDefault
-    ? "₹388.50"
-    : rows.length > 0
+  const activeCount = filteredCampaigns.filter((c) => c.status === "Active").length;
+  const avgCpm =
+    rows.length > 0
       ? formatINR(rows.reduce((sum, c) => sum + c.cpm, 0) / rows.length, 2)
       : "₹0.00";
-  const avgCpc = isDefault
-    ? "₹14.01"
-    : rows.length > 0
+  const avgCpc =
+    rows.length > 0
       ? formatINR(rows.reduce((sum, c) => sum + c.cpc, 0) / rows.length, 2)
       : "₹0.00";
-  const topRoas = isDefault
-    ? "4.6x"
-    : rows.length > 0
-      ? `${Math.max(...rows.map((c) => c.roas)).toFixed(1)}x`
-      : "0.0x";
+  const topRoas =
+    rows.length > 0 ? `${Math.max(...rows.map((c) => c.roas)).toFixed(1)}x` : "0.0x";
 
   const handleExport = () => {
     downloadCSV(
@@ -73,15 +65,11 @@ export default function CampaignAnalyticsPage() {
         <KpiCard
           label="Avg. CPM"
           value={avgCpm}
-          badge="-3.2%"
-          badgeTone="green"
           icon={<TrendingDown className="h-4 w-4" />}
         />
         <KpiCard
           label="Avg. CPC"
           value={avgCpc}
-          badge="+2.1%"
-          badgeTone="amber"
           icon={<MousePointerClick className="h-4 w-4" />}
         />
         <KpiCard
@@ -93,7 +81,7 @@ export default function CampaignAnalyticsPage() {
       </div>
 
       <AnalyticsTrendCard
-        title="Campaign Analytics Trend (Sample)"
+        title="Campaign Analytics Trend"
         primary={{
           label: "ROAS",
           color: "#0f4c81",

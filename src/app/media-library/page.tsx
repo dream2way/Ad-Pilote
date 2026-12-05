@@ -24,40 +24,31 @@ function parseSizeToGB(sizeStr: string): number {
 }
 
 export default function MediaLibraryPage() {
-  const { filteredMediaAssets, mediaAssets, clients, selectedClientId, addMediaAsset } =
+  const { filteredMediaAssets, mediaAssets, clients, addMediaAsset } =
     useAdPilot();
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [filename, setFilename] = useState("");
-  const [clientId, setClientId] = useState(clients[0]?.id ?? "skv-mattress");
+  const [clientId, setClientId] = useState(clients[0]?.id ?? "default");
   const [assetType, setAssetType] = useState<MediaAsset["type"]>("Video");
   const [dimensions, setDimensions] = useState("1080×1920");
   const [version, setVersion] = useState("1");
 
   const stats = useMemo(() => {
-    const isAllClients = selectedClientId === "all";
-    const totalAssets = isAllClients
-      ? Math.max(0, 180 + filteredMediaAssets.length)
-      : filteredMediaAssets.length;
-
-    const baselineMB = 40; // sum of the 4 initial seed assets (~40 MB)
+    const totalAssets = filteredMediaAssets.length;
     const currentMB = filteredMediaAssets.reduce(
       (sum, a) => sum + parseSizeToGB(a.size) * 1024,
       0
     );
-    const usedGB = isAllClients
-      ? Math.max(0, 4.2 + (currentMB - baselineMB) / 1024)
-      : currentMB / 1024;
+    const usedGB = currentMB / 1024;
     const pct = Math.min(100, (usedGB / 25) * 100);
 
-    const activeSum = filteredMediaAssets.reduce(
-      (sum, a) => sum + (a.activeAdsCount ?? 2),
+    const activeInAds = filteredMediaAssets.reduce(
+      (sum, a) => sum + (a.activeAdsCount ?? 0),
       0
     );
-    const activeInAds = isAllClients ? Math.max(0, 34 + activeSum) : activeSum;
 
-    const uniqueFolders = new Set(filteredMediaAssets.map((a) => a.clientId)).size;
-    const clientFolders = isAllClients ? Math.max(4, clients.length) : uniqueFolders;
+    const clientFolders = new Set(filteredMediaAssets.map((a) => a.clientId)).size;
 
     return {
       totalAssets,
@@ -66,12 +57,14 @@ export default function MediaLibraryPage() {
       activeInAds,
       clientFolders,
     };
-  }, [filteredMediaAssets, clients.length, selectedClientId]);
+  }, [filteredMediaAssets]);
 
   const handleUpload = (e: React.FormEvent) => {
     e.preventDefault();
     if (!filename.trim()) return;
     const client = clients.find((c) => c.id === clientId) ?? clients[0];
+    const resolvedClientId = client?.id ?? "default";
+    const resolvedClientName = client?.name ?? "General";
     const cleanDimensions =
       dimensions.trim() || (assetType === "Video" ? "1080×1920" : "1080×1080");
     const parsedVersion = Math.max(1, parseInt(version, 10) || 1);
@@ -79,18 +72,18 @@ export default function MediaLibraryPage() {
 
     addMediaAsset({
       filename: filename.trim(),
-      clientId: client.id,
-      clientName: client.name,
+      clientId: resolvedClientId,
+      clientName: resolvedClientName,
       type: assetType,
-      metaInfo: `${client.name} · ${assetType} · ${cleanDimensions}`,
-      ctr: 3.12,
+      metaInfo: `${resolvedClientName} · ${assetType} · ${cleanDimensions}`,
+      ctr: 0,
       size,
       dimensions: cleanDimensions,
       version: parsedVersion,
-      activeAdsCount: 2,
-      usedInAdName: "New-Creative-Ad",
-      campaignName: "Active Lead Campaign",
-      cpl: 240,
+      activeAdsCount: 0,
+      usedInAdName: "Unassigned",
+      campaignName: "Unassigned",
+      cpl: 0,
       performanceLabel: "New",
     });
 
@@ -207,7 +200,7 @@ export default function MediaLibraryPage() {
                   required
                   value={filename}
                   onChange={(e) => setFilename(e.target.value)}
-                  placeholder="e.g., SKV_Winter_Comfort_Reel.mp4"
+                  placeholder="e.g., Brand_Launch_Reel.mp4"
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 />
               </div>

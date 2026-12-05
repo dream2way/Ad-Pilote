@@ -28,8 +28,6 @@ type TrendTab = "Spend & Leads" | "CPL & ROAS" | "Reach & Impressions" | "Campai
 export default function OverviewPage() {
   const {
     filteredCampaigns,
-    selectedClientId,
-    selectedAccountId,
     dateRange,
     setDateRange,
     comparePrevPeriod,
@@ -44,25 +42,7 @@ export default function OverviewPage() {
     "All Status"
   );
 
-  const isDefaultAll = selectedClientId === "all" && selectedAccountId === "all";
-
   const metrics = useMemo(() => {
-    if (isDefaultAll) {
-      return {
-        spend: 485200,
-        impressions: 1248900,
-        reach: 892400,
-        clicks: 34620,
-        leads: 1482,
-        cpl: 327,
-        ctr: 2.77,
-        cpc: 14.01,
-        cpm: 388.5,
-        conversions: 618,
-        convRate: 1.79,
-        roas: 4.2,
-      };
-    }
     const spend = filteredCampaigns.reduce((s, c) => s + c.spent, 0);
     const impressions = filteredCampaigns.reduce((s, c) => s + c.impressions, 0);
     const reach = filteredCampaigns.reduce((s, c) => s + c.reach, 0);
@@ -97,7 +77,7 @@ export default function OverviewPage() {
       convRate,
       roas,
     };
-  }, [isDefaultAll, filteredCampaigns]);
+  }, [filteredCampaigns]);
 
   const visibleCampaigns = useMemo(() => {
     const q = campaignQuery.trim().toLowerCase();
@@ -217,102 +197,66 @@ export default function OverviewPage() {
         <KpiCard
           label="Total Ad Spend"
           value={formatINR(metrics.spend)}
-          badge={comparePrevPeriod ? "+12.4%" : undefined}
-          badgeTone="green"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs ₹4,31,670 prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
           tooltip="Total Meta ad spend across selected clients & accounts"
         />
         <KpiCard
           label="Total Impressions"
           value={formatIndianNumber(metrics.impressions)}
-          badge={comparePrevPeriod ? "+9.8%" : undefined}
-          badgeTone="green"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs 11,37,400 prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="Total Reach"
           value={formatIndianNumber(metrics.reach)}
-          badge={comparePrevPeriod ? "+7.1%" : undefined}
-          badgeTone="green"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs 8,33,200 prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="Total Clicks"
           value={formatIndianNumber(metrics.clicks)}
-          badge={comparePrevPeriod ? "+14.2%" : undefined}
-          badgeTone="green"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs 30,315 prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
 
         <KpiCard
           label="Total Leads"
           value={formatIndianNumber(metrics.leads)}
-          badge={comparePrevPeriod ? "+18.6%" : undefined}
-          badgeTone="green"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs 1,249 prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="Cost Per Lead (CPL)"
           value={formatINR(metrics.cpl)}
-          badge={comparePrevPeriod ? "-5.4%" : undefined}
-          badgeTone="green"
-          badgeTrend="down"
-          subtitle={comparePrevPeriod ? "vs ₹346 prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="CTR (All)"
           value={`${metrics.ctr.toFixed(2)}%`}
-          badge={comparePrevPeriod ? "+0.11%" : undefined}
-          badgeTone="green"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs 2.66% prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="CPC (Avg.)"
           value={formatINR(metrics.cpc, 2)}
-          badge={comparePrevPeriod ? "+2.1%" : undefined}
-          badgeTone="amber"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs ₹13.72 prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
 
         <KpiCard
           label="CPM"
           value={formatINR(metrics.cpm, 2)}
-          badge={comparePrevPeriod ? "-3.2%" : undefined}
-          badgeTone="green"
-          badgeTrend="down"
-          subtitle={comparePrevPeriod ? "vs ₹401.30 prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="Total Conversions"
           value={formatIndianNumber(metrics.conversions)}
-          badge={comparePrevPeriod ? "+15.8%" : undefined}
-          badgeTone="green"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs 534 prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="Conversion Rate"
           value={`${metrics.convRate.toFixed(2)}%`}
-          badge={comparePrevPeriod ? "+0.08%" : undefined}
-          badgeTone="green"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs 1.71% prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="ROAS"
           value={`${metrics.roas.toFixed(1)}x`}
           valueColor="blue"
-          badge={comparePrevPeriod ? "+0.4x" : undefined}
-          badgeTone="green"
-          badgeTrend="up"
-          subtitle={comparePrevPeriod ? "vs 3.8x prev. period" : "Selected date window"}
+          subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
       </div>
 
@@ -324,7 +268,7 @@ export default function OverviewPage() {
               Advertising Performance Trends
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Daily spend, leads, CPL, ROAS, and campaign comparison (Sample Data)
+              Daily spend, leads, CPL, ROAS, and campaign comparison
             </p>
           </div>
 
@@ -363,51 +307,54 @@ export default function OverviewPage() {
                   AI Performance Overview
                 </h2>
                 <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                  AdPilot AI · Demo Insights
+                  AdPilot AI
                 </p>
               </div>
             </div>
 
-            <p className="mt-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              Overall portfolio ROAS improved to 4.2x (+0.4x) this period, driven by strong Meta
-              Lead Form conversion efficiency on SKV Mattress.
-            </p>
-
-            <div className="mt-4 space-y-2.5">
-              <div className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50">
-                <div className="text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-400">
-                  Best Performing
-                </div>
-                <div className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">
-                  Mattress Lead Generation (SKV)
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  4.6x ROAS · ₹248 CPL (-16% vs avg)
-                </div>
+            {filteredCampaigns.length === 0 ? (
+              <div className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-4 text-xs leading-relaxed text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
+                No campaigns active yet. Connect a Meta ad account or create your first campaign
+                to generate AI performance diagnostics.
               </div>
-
-              <div className="rounded-lg border border-rose-200 bg-rose-50/50 p-3 dark:border-rose-900/60 dark:bg-rose-950/30">
-                <div className="text-[10px] font-bold tracking-wider text-rose-700 uppercase dark:text-rose-400">
-                  Requires Attention
-                </div>
-                <div className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">
-                  Summer Sales Campaign (ABC)
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-                  CPL rose +18% to ₹412 · CTR 1.42%
-                </div>
+            ) : (
+              <div className="mt-4 space-y-2.5">
+                {(() => {
+                  const topCampaign = [...filteredCampaigns].sort((a, b) => b.roas - a.roas)[0];
+                  const highCplCampaign = [...filteredCampaigns]
+                    .filter((c) => c.cpl > 0)
+                    .sort((a, b) => b.cpl - a.cpl)[0];
+                  return (
+                    <>
+                      <div className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+                        <div className="text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-400">
+                          Top Performing
+                        </div>
+                        <div className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">
+                          {topCampaign.name} ({topCampaign.clientName})
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {topCampaign.roas.toFixed(1)}x ROAS · {formatINR(topCampaign.cpl)} CPL
+                        </div>
+                      </div>
+                      {highCplCampaign ? (
+                        <div className="rounded-lg border border-rose-200 bg-rose-50/50 p-3 dark:border-rose-900/60 dark:bg-rose-950/30">
+                          <div className="text-[10px] font-bold tracking-wider text-rose-700 uppercase dark:text-rose-400">
+                            Highest CPL
+                          </div>
+                          <div className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-white">
+                            {highCplCampaign.name}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                            {formatINR(highCplCampaign.cpl)} CPL · {highCplCampaign.ctr.toFixed(2)}% CTR
+                          </div>
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                })()}
               </div>
-
-              <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-900/60 dark:bg-amber-950/30">
-                <div className="text-[10px] font-bold tracking-wider text-amber-800 uppercase dark:text-amber-300">
-                  Optimization Opportunity (Est.)
-                </div>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
-                  Reallocating ₹15,000/wk from low-CTR Placements to Instagram Reels is estimated to
-                  reduce blended CPL by ~12% (84% confidence).
-                </p>
-              </div>
-            </div>
+            )}
           </div>
 
           <Link
@@ -508,6 +455,17 @@ export default function OverviewPage() {
                     </td>
                   </tr>
                 ))}
+                {visibleCampaigns.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-5 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      No campaigns yet.{" "}
+                      <Link href="/campaigns/new" className="font-semibold text-[#1456db] hover:underline">
+                        Create your first campaign
+                      </Link>
+                      .
+                    </td>
+                  </tr>
+                ) : null}
               </tbody>
             </table>
           </div>
@@ -519,8 +477,14 @@ export default function OverviewPage() {
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
               Recent Activity
             </h2>
-            <span className="text-[11px] font-medium text-slate-400">Sample Feed</span>
+            <span className="text-[11px] font-medium text-slate-400">Live Feed</span>
           </div>
+
+          {notifications.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-4 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
+              No recent activity yet.
+            </div>
+          ) : null}
 
           <ul className="space-y-4">
             {notifications.map((item) => {

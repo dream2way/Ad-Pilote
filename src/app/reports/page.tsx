@@ -27,8 +27,7 @@ export default function ReportsOverviewPage() {
             Reports Overview
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Generate white-label Dream2Way Digital / AdPilot(e) client reports in PDF, CSV, or
-            Excel.
+            Generate white-label client reports in PDF, CSV, or Excel.
           </p>
         </div>
 

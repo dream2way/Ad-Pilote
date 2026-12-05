@@ -26,13 +26,25 @@ export default function AdDetailsPage() {
   const { ads, updateAd, toggleAdStatus } = useAdPilot();
 
   const ad = ads.find((a) => a.id === params.id) ?? ads[0];
-  const cpl = ad.leads > 0 ? Math.round(ad.spent / ad.leads) : 0;
 
   const [editOpen, setEditOpen] = useState(false);
-  const [headlineDraft, setHeadlineDraft] = useState(ad.headline);
-  const [primaryTextDraft, setPrimaryTextDraft] = useState(ad.primaryText);
-  const [urlDraft, setUrlDraft] = useState(ad.destinationUrl);
-  const [ctaDraft, setCtaDraft] = useState(ad.cta);
+  const [headlineDraft, setHeadlineDraft] = useState(ad?.headline ?? "");
+  const [primaryTextDraft, setPrimaryTextDraft] = useState(ad?.primaryText ?? "");
+  const [urlDraft, setUrlDraft] = useState(ad?.destinationUrl ?? "");
+  const [ctaDraft, setCtaDraft] = useState(ad?.cta ?? "Learn More");
+
+  if (!ad) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No advertisement found.{" "}
+        <Link href="/ads" className="font-semibold text-[#1456db] hover:underline">
+          Back to Ads
+        </Link>
+      </div>
+    );
+  }
+
+  const cpl = ad.leads > 0 ? Math.round(ad.spent / ad.leads) : 0;
 
   const handleSaveCopy = (e: React.FormEvent) => {
     e.preventDefault();

@@ -168,7 +168,7 @@ export default function IntegrationsPage() {
                 />
               </div>
               <div className="rounded-lg bg-slate-50 p-3 text-[11px] text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
-                Verify Token is masked server-side in Prototype Mode. Subscribed fields:{" "}
+                Verify Token is stored server-side. Subscribed fields:{" "}
                 <span className="font-mono">leadgen, page_messaging</span>.
               </div>
             </div>
@@ -178,11 +178,11 @@ export default function IntegrationsPage() {
                 onClick={() => {
                   const defaultClient = clients[0];
                   addLead({
-                    name: `Webhook Test Lead #${Math.floor(100 + Math.random() * 900)}`,
-                    phone: "+91 98204 88120",
-                    email: "webhook.test@example.in",
-                    clientId: defaultClient?.id ?? "skv-mattress",
-                    campaignName: "Mattress Lead Generation",
+                    name: `Webhook Lead #${Math.floor(100 + Math.random() * 900)}`,
+                    phone: "",
+                    email: "",
+                    clientId: defaultClient?.id ?? "default",
+                    campaignName: "Meta Lead Form",
                   });
                 }}
                 className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-semibold text-[#1456db] hover:bg-blue-100/70 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"

@@ -16,6 +16,18 @@ export default function CampaignDetailsPage() {
   const { campaigns, adSets, toggleCampaignStatus } = useAdPilot();
 
   const campaign = campaigns.find((c) => c.id === params.id) ?? campaigns[0];
+
+  if (!campaign) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No campaign found.{" "}
+        <Link href="/campaigns" className="font-semibold text-[#1456db] hover:underline">
+          Back to Campaigns
+        </Link>
+      </div>
+    );
+  }
+
   const childAdSets = adSets.filter((a) => a.campaignId === campaign.id);
 
   const resultsTitle =

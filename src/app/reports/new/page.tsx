@@ -27,8 +27,8 @@ export default function CreateReportPage() {
 
   const defaultClientName =
     selectedClientId !== "all"
-      ? clients.find((c) => c.id === selectedClientId)?.name ?? clients[0]?.name ?? "SKV Mattress"
-      : clients[0]?.name ?? "SKV Mattress";
+      ? clients.find((c) => c.id === selectedClientId)?.name ?? clients[0]?.name ?? "All Clients"
+      : clients[0]?.name ?? "All Clients";
 
   const [reportTypeLabel, setReportTypeLabel] = useState("Monthly Performance Report");
   const [clientScope, setClientScope] = useState(defaultClientName);

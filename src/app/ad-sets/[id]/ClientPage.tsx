@@ -25,13 +25,25 @@ export default function AdSetDetailsPage() {
   const { adSets, ads, updateAdSet, toggleAdSetStatus } = useAdPilot();
 
   const adSet = adSets.find((s) => s.id === params.id) ?? adSets[0];
-  const childAds = ads.filter((ad) => ad.adSetId === adSet.id);
 
   const [editOpen, setEditOpen] = useState(false);
-  const [budgetDraft, setBudgetDraft] = useState(String(adSet.dailyBudget));
-  const [locationsDraft, setLocationsDraft] = useState(adSet.locations);
-  const [ageDraft, setAgeDraft] = useState(adSet.ageRange);
-  const [placementDraft, setPlacementDraft] = useState(adSet.placement);
+  const [budgetDraft, setBudgetDraft] = useState(String(adSet?.dailyBudget ?? 0));
+  const [locationsDraft, setLocationsDraft] = useState(adSet?.locations ?? "");
+  const [ageDraft, setAgeDraft] = useState(adSet?.ageRange ?? "");
+  const [placementDraft, setPlacementDraft] = useState(adSet?.placement ?? "");
+
+  if (!adSet) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No ad set found.{" "}
+        <Link href="/ad-sets" className="font-semibold text-[#1456db] hover:underline">
+          Back to Ad Sets
+        </Link>
+      </div>
+    );
+  }
+
+  const childAds = ads.filter((ad) => ad.adSetId === adSet.id);
 
   const resultsLabel =
     adSet.optimizationGoal === "Sales"

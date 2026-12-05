@@ -11,78 +11,50 @@ import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
 
-const BASE_ACCOUNT_ROWS = [
-  {
-    accountId: "act_849201442",
-    account: "SKV Primary",
-    clientId: "skv-mattress",
-    client: "SKV Mattress",
-    spend: 185400,
-    impressions: 498200,
-    clicks: 15420,
-    ctr: "3.09%",
-    leads: 642,
-    cpl: 289,
-    roas: "4.6x",
-    roasColor: "text-emerald-600 dark:text-emerald-400",
-  },
-  {
-    accountId: "act_391048219",
-    account: "ABC Retail",
-    clientId: "abc-electronics",
-    client: "ABC Electronics",
-    spend: 116300,
-    impressions: 318400,
-    clicks: 6420,
-    ctr: "2.02%",
-    leads: 282,
-    cpl: 412,
-    roas: "2.4x",
-    roasColor: "text-amber-600 dark:text-amber-400",
-  },
-  {
-    accountId: "act_552019384",
-    account: "XYZ Studio",
-    clientId: "xyz-fitness",
-    client: "XYZ Fitness",
-    spend: 98400,
-    impressions: 284200,
-    clicks: 8110,
-    ctr: "2.85%",
-    leads: 316,
-    cpl: 311,
-    roas: "3.7x",
-    roasColor: "text-[#1456db] dark:text-blue-400",
-  },
-];
-
 export default function AnalyticsOverviewPage() {
-  const { selectedClientId, selectedAccountId, showToast } = useAdPilot();
+  const { filteredAccounts, filteredCampaigns, showToast } = useAdPilot();
 
   const visibleRows = useMemo(() => {
-    return BASE_ACCOUNT_ROWS.filter((r) => {
-      if (selectedClientId !== "all" && r.clientId !== selectedClientId) return false;
-      if (selectedAccountId !== "all" && r.accountId !== selectedAccountId) return false;
-      return true;
+    return filteredAccounts.map((acc) => {
+      const accCampaigns = filteredCampaigns.filter((c) => c.adAccountId === acc.id);
+      const spend = acc.spend30d || accCampaigns.reduce((s, c) => s + c.spent, 0);
+      const impressions = accCampaigns.reduce((s, c) => s + c.impressions, 0);
+      const clicks = accCampaigns.reduce((s, c) => s + c.clicks, 0);
+      const leads = accCampaigns.reduce((s, c) => s + c.results, 0);
+      const ctr = impressions > 0 ? `${((clicks / impressions) * 100).toFixed(2)}%` : "0.00%";
+      const cpl = leads > 0 ? Math.round(spend / leads) : 0;
+      const roasNum =
+        accCampaigns.length > 0
+          ? accCampaigns.reduce((s, c) => s + c.roas, 0) / accCampaigns.length
+          : 0;
+      return {
+        accountId: acc.id,
+        account: acc.name,
+        client: acc.clientName,
+        spend,
+        impressions,
+        clicks,
+        ctr,
+        leads,
+        cpl,
+        roas: `${roasNum.toFixed(1)}x`,
+        roasColor:
+          roasNum >= 3.5
+            ? "text-emerald-600 dark:text-emerald-400"
+            : roasNum > 0
+              ? "text-[#1456db] dark:text-blue-400"
+              : "text-slate-500 dark:text-slate-400",
+      };
     });
-  }, [selectedClientId, selectedAccountId]);
+  }, [filteredAccounts, filteredCampaigns]);
 
-  const isDefault = selectedClientId === "all" && selectedAccountId === "all";
-  const totalSpend = isDefault
-    ? 485200
-    : visibleRows.reduce((sum, r) => sum + r.spend, 0);
-  const totalImpressions = isDefault
-    ? 1248900
-    : visibleRows.reduce((sum, r) => sum + r.impressions, 0);
+  const totalSpend = visibleRows.reduce((sum, r) => sum + r.spend, 0);
+  const totalImpressions = visibleRows.reduce((sum, r) => sum + r.impressions, 0);
   const totalClicks = visibleRows.reduce((sum, r) => sum + r.clicks, 0);
-  const blendedCtr = isDefault
-    ? "2.77%"
-    : totalImpressions > 0
-      ? `${((totalClicks / totalImpressions) * 100).toFixed(2)}%`
-      : "0.00%";
-  const blendedRoas = isDefault
-    ? "4.2x"
-    : visibleRows.length > 0
+  const blendedCtr =
+    totalImpressions > 0 ? `${((totalClicks / totalImpressions) * 100).toFixed(2)}%` : "0.00%";
+  const blendedRoas =
+    visibleRows.length > 0
       ? `${(
           visibleRows.reduce((sum, r) => sum + Number.parseFloat(r.roas), 0) /
           visibleRows.length
@@ -124,35 +96,27 @@ export default function AnalyticsOverviewPage() {
           label="Total Spend"
           value={formatINR(totalSpend)}
           valueColor="blue"
-          badge="+12.4%"
-          badgeTone="green"
           icon={<Wallet className="h-4 w-4" />}
         />
         <KpiCard
           label="Impressions"
           value={formatIndianNumber(totalImpressions)}
-          badge="+9.8%"
-          badgeTone="green"
           icon={<Eye className="h-4 w-4" />}
         />
         <KpiCard
           label="Blended CTR"
           value={blendedCtr}
-          badge="+0.11%"
-          badgeTone="green"
           icon={<MousePointerClick className="h-4 w-4" />}
         />
         <KpiCard
           label="Blended ROAS"
           value={blendedRoas}
-          badge="+0.4x"
-          badgeTone="green"
           icon={<BarChart3 className="h-4 w-4" />}
         />
       </div>
 
       <AnalyticsTrendCard
-        title="Analytics Overview Trend (Sample)"
+        title="Analytics Overview Trend"
         primary={{
           label: "Ad Spend (₹)",
           color: "#0f4c81",

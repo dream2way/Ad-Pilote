@@ -17,21 +17,21 @@ const OAUTH_STEPS = [
 
 export default function ConnectMetaAccountPage() {
   const router = useRouter();
-  const { clients, connectMetaAccount } = useAdPilot();
+  const { clients, selectedAgency, connectMetaAccount } = useAdPilot();
   const [activeStep, setActiveStep] = useState(0);
 
-  const [portfolio, setPortfolio] = useState("Dream2Way Digital BM (bm_992014)");
-  const [fbPage, setFbPage] = useState("SKV Mattress Official");
-  const [igHandle, setIgHandle] = useState("@skvmattress.in");
-  const [adAccount, setAdAccount] = useState("SKV Primary (act_849201442 · INR)");
-  const [clientId, setClientId] = useState(clients[0]?.id ?? "skv-mattress");
+  const [portfolio, setPortfolio] = useState("");
+  const [fbPage, setFbPage] = useState("");
+  const [igHandle, setIgHandle] = useState("");
+  const [adAccount, setAdAccount] = useState("");
+  const [clientId, setClientId] = useState(clients[0]?.id ?? "default");
 
   const handleConfirm = () => {
     connectMetaAccount({
-      businessPortfolio: portfolio,
-      facebookPage: fbPage,
-      instagramHandle: igHandle,
-      adAccountLabel: adAccount,
+      businessPortfolio: portfolio.trim() || "Meta Business Portfolio",
+      facebookPage: fbPage.trim() || "Facebook Page",
+      instagramHandle: igHandle.trim() || "@instagram",
+      adAccountLabel: adAccount.trim() || "Meta Ad Account",
       clientId,
     });
     router.push("/ad-accounts");
@@ -39,7 +39,7 @@ export default function ConnectMetaAccountPage() {
 
   return (
     <div className="space-y-5">
-      <PrototypeBanner message="Interactive Meta OAuth Simulation: Access tokens are never displayed in the UI." />
+      <PrototypeBanner />
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -47,7 +47,7 @@ export default function ConnectMetaAccountPage() {
             Connect Meta Account
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Authorize Dream2Way Digital to access your Meta Business Portfolios, Pages, and Ad
+            Authorize {selectedAgency} to access your Meta Business Portfolios, Pages, and Ad
             Accounts.
           </p>
         </div>
@@ -85,12 +85,12 @@ export default function ConnectMetaAccountPage() {
 
         <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
           {activeStep === 0
-            ? "Select Business Portfolio & Assets (Simulated OAuth)"
+            ? "Enter Business Portfolio & Assets"
             : activeStep === 1
-              ? "Step 2: Choose Meta Business Portfolio"
+              ? "Step 2: Meta Business Portfolio"
               : activeStep === 2
-                ? "Step 3: Link Facebook Page & Instagram Professional Account"
-                : "Step 4: Select Ad Account & Client Workspace Mapping"}
+                ? "Step 3: Facebook Page & Instagram Professional Account"
+                : "Step 4: Ad Account & Client Workspace Mapping"}
         </h2>
 
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -99,15 +99,12 @@ export default function ConnectMetaAccountPage() {
               <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Business Portfolio
               </label>
-              <select
+              <input
                 value={portfolio}
                 onChange={(e) => setPortfolio(e.target.value)}
+                placeholder="e.g., My Business BM (bm_...)"
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              >
-                <option>Dream2Way Digital BM (bm_992014)</option>
-                <option>XYZ Wellness BM (bm_774102)</option>
-                <option>ABC Retail Portfolio (bm_330192)</option>
-              </select>
+              />
             </div>
           )}
 
@@ -116,15 +113,12 @@ export default function ConnectMetaAccountPage() {
               <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Facebook Page
               </label>
-              <select
+              <input
                 value={fbPage}
                 onChange={(e) => setFbPage(e.target.value)}
+                placeholder="e.g., Official Business Page"
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              >
-                <option>SKV Mattress Official</option>
-                <option>ABC Electronics India</option>
-                <option>XYZ Fitness Studio</option>
-              </select>
+              />
             </div>
           )}
 
@@ -133,15 +127,12 @@ export default function ConnectMetaAccountPage() {
               <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Instagram Professional Account
               </label>
-              <select
+              <input
                 value={igHandle}
                 onChange={(e) => setIgHandle(e.target.value)}
+                placeholder="e.g., @yourbrand"
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              >
-                <option>@skvmattress.in</option>
-                <option>@abcelectronics.in</option>
-                <option>@xyzfitness.in</option>
-              </select>
+              />
             </div>
           )}
 
@@ -150,15 +141,12 @@ export default function ConnectMetaAccountPage() {
               <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Ad Account
               </label>
-              <select
+              <input
                 value={adAccount}
                 onChange={(e) => setAdAccount(e.target.value)}
+                placeholder="e.g., Primary Ad Account (act_...)"
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-              >
-                <option>SKV Primary (act_849201442 · INR)</option>
-                <option>SKV Expansion (act_992014811 · INR)</option>
-                <option>ABC Retail (act_391048219 · INR)</option>
-              </select>
+              />
             </div>
           )}
 
@@ -198,7 +186,7 @@ export default function ConnectMetaAccountPage() {
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Target Workspace:{" "}
             <span className="font-semibold text-slate-800 dark:text-slate-200">
-              {clients.find((c) => c.id === clientId)?.name ?? "SKV Mattress"}
+              {clients.find((c) => c.id === clientId)?.name ?? "Default Workspace"}
             </span>
           </div>
 

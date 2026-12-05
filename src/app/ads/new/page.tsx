@@ -7,39 +7,6 @@ import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import type { AdCreative } from "@/lib/types";
 
-const IDENTITY_OPTIONS = [
-  {
-    label: "SKV Mattress Official / @skvmattress.in",
-    clientId: "skv-mattress",
-    clientName: "SKV Mattress",
-    defaultText:
-      "Wake up pain-free with SKV Orthopedic Memory Foam. 100-Night Free Home Trial + Zero-Cost EMI.",
-    defaultHeadline: "Flat 25% Off · 100-Night Trial",
-    defaultUrl: "https://skvmattress.in/ortho-trial",
-    defaultCta: "Get Quote",
-  },
-  {
-    label: "ABC Electronics India / @abcelectronics.in",
-    clientId: "abc-electronics",
-    clientName: "ABC Electronics",
-    defaultText:
-      "Beat the heat with Inverter ACs starting ₹28,990. Instant installation + up to ₹6,000 bank cashback.",
-    defaultHeadline: "Summer Cooling Sale · Up to 40% Off",
-    defaultUrl: "https://abcelectronics.in/summer-sale",
-    defaultCta: "Shop Now",
-  },
-  {
-    label: "XYZ Fitness Studio / @xyzfitness.in",
-    clientId: "xyz-fitness",
-    clientName: "XYZ Fitness",
-    defaultText:
-      "7-Day Free Trial Pass for Strength & HIIT Coaching. Personal trainers + flexible morning batches.",
-    defaultHeadline: "Claim Your 7-Day Free Studio Pass",
-    defaultUrl: "https://xyzfitness.in/free-trial",
-    defaultCta: "Sign Up",
-  },
-];
-
 const PREVIEW_MODES = ["Facebook Feed", "Instagram Feed", "Instagram Reels"] as const;
 type PreviewMode = (typeof PREVIEW_MODES)[number];
 
@@ -47,45 +14,35 @@ function CreateAdvertisementForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const assetId = searchParams.get("asset");
-  const { addAd, mediaAssets, campaigns, adSets } = useAdPilot();
+  const { addAd, mediaAssets, campaigns, adSets, clients } = useAdPilot();
 
   const selectedAsset = useMemo(
     () => mediaAssets.find((m) => m.id === assetId),
     [mediaAssets, assetId]
   );
 
-  const initialIdentity =
-    IDENTITY_OPTIONS.find((opt) => opt.clientId === selectedAsset?.clientId) ?? IDENTITY_OPTIONS[0];
+  const matchedClient =
+    clients.find((c) => c.id === selectedAsset?.clientId) ?? clients[0];
 
-  const [identity, setIdentity] = useState(initialIdentity.label);
-  const [primaryText, setPrimaryText] = useState(initialIdentity.defaultText);
-  const [headline, setHeadline] = useState(initialIdentity.defaultHeadline);
-  const [destinationUrl, setDestinationUrl] = useState(initialIdentity.defaultUrl);
+  const [identity, setIdentity] = useState(
+    matchedClient ? `${matchedClient.name} / @${matchedClient.id}` : "My Business / @mybusiness"
+  );
+  const [primaryText, setPrimaryText] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [destinationUrl, setDestinationUrl] = useState(matchedClient?.website ?? "https://");
   const [previewIndex, setPreviewIndex] = useState(0);
 
   const previewMode: PreviewMode = PREVIEW_MODES[previewIndex];
-  const matchedIdentity =
-    IDENTITY_OPTIONS.find((opt) => opt.label === identity) ?? IDENTITY_OPTIONS[0];
   const [fbPage, igHandle] = identity.split(" / ");
   const domain =
-    destinationUrl.replace(/^https?:\/\//, "").split("/")[0] || "skvmattress.in";
-
-  const handleIdentityChange = (nextLabel: string) => {
-    setIdentity(nextLabel);
-    const nextOpt = IDENTITY_OPTIONS.find((opt) => opt.label === nextLabel);
-    if (nextOpt) {
-      setPrimaryText(nextOpt.defaultText);
-      setHeadline(nextOpt.defaultHeadline);
-      setDestinationUrl(nextOpt.defaultUrl);
-    }
-  };
+    destinationUrl.replace(/^https?:\/\//, "").split("/")[0] || "example.com";
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const clientCampaign =
-      campaigns.find((c) => c.clientId === matchedIdentity.clientId) ?? campaigns[0];
+      campaigns.find((c) => c.clientId === matchedClient?.id) ?? campaigns[0];
     const clientAdSet =
-      adSets.find((s) => s.clientId === matchedIdentity.clientId) ?? adSets[0];
+      adSets.find((s) => s.clientId === matchedClient?.id) ?? adSets[0];
 
     const format: AdCreative["format"] =
       selectedAsset?.type === "Video"
@@ -95,21 +52,21 @@ function CreateAdvertisementForm() {
           : "Single Image";
 
     addAd({
-      name: `${headline.slice(0, 18).replace(/[^a-zA-Z0-9]+/g, "-")}-Ad`,
-      adSetId: clientAdSet.id,
-      adSetName: clientAdSet.name,
-      campaignId: clientCampaign.id,
-      campaignName: clientCampaign.name,
-      clientId: matchedIdentity.clientId,
-      clientName: matchedIdentity.clientName,
+      name: `${(headline || "New").slice(0, 18).replace(/[^a-zA-Z0-9]+/g, "-")}-Ad`,
+      adSetId: clientAdSet?.id ?? "default-adset",
+      adSetName: clientAdSet?.name ?? "Default Ad Set",
+      campaignId: clientCampaign?.id ?? "default-campaign",
+      campaignName: clientCampaign?.name ?? "Default Campaign",
+      clientId: matchedClient?.id ?? "default",
+      clientName: matchedClient?.name ?? "General",
       format,
       status: "Active",
-      facebookPage: fbPage || matchedIdentity.label.split(" / ")[0],
-      instagramHandle: igHandle || "@skvmattress.in",
-      primaryText,
-      headline,
+      facebookPage: fbPage || "Facebook Page",
+      instagramHandle: igHandle || "@instagram",
+      primaryText: primaryText.trim() || "Ad primary copy",
+      headline: headline.trim() || "Ad headline",
       destinationUrl,
-      cta: matchedIdentity.defaultCta,
+      cta: "Learn More",
     });
     router.push("/ads");
   };
@@ -149,17 +106,12 @@ function CreateAdvertisementForm() {
             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Facebook Page &amp; Instagram Identity
             </label>
-            <select
+            <input
               value={identity}
-              onChange={(e) => handleIdentityChange(e.target.value)}
+              onChange={(e) => setIdentity(e.target.value)}
+              placeholder="Page Name / @instagram_handle"
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-            >
-              {IDENTITY_OPTIONS.map((opt) => (
-                <option key={opt.clientId} value={opt.label}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div>
@@ -210,7 +162,7 @@ function CreateAdvertisementForm() {
         <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:col-span-6 dark:border-slate-800 dark:bg-slate-900">
           <div className="mb-4 flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-              {previewMode} Preview (Sample)
+              {previewMode} Preview
             </h2>
             {selectedAsset ? (
               <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-[#1456db] dark:bg-blue-950/60 dark:text-blue-300">
@@ -253,7 +205,7 @@ function CreateAdvertisementForm() {
                 <div className="truncate text-[11px] text-slate-500">{domain}</div>
               </div>
               <span className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                {matchedIdentity.defaultCta}
+                Learn More
               </span>
             </div>
           </div>

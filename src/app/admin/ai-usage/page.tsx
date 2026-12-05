@@ -3,10 +3,17 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowLeft, Gauge, Shield, Sparkles, Workflow } from "lucide-react";
+import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 
 export default function AiUsageMonitoringPage() {
+  const { aiThreads } = useAdPilot();
+  const queryCount = aiThreads.reduce(
+    (sum, t) => sum + t.messages.filter((m) => m.sender === "user").length,
+    0
+  );
+
   return (
     <div className="space-y-5">
       <PrototypeBanner />
@@ -33,18 +40,18 @@ export default function AiUsageMonitoringPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="AI Queries (30d)"
-          value="84,200"
+          value={String(queryCount)}
           valueColor="blue"
           icon={<Sparkles className="h-3.5 w-3.5" />}
         />
         <KpiCard
           label="Automated Audits"
-          value="12,410"
+          value="0"
           icon={<Workflow className="h-3.5 w-3.5" />}
         />
         <KpiCard
           label="Avg. Response Time"
-          value="1.4s"
+          value="—"
           icon={<Gauge className="h-3.5 w-3.5" />}
         />
         <KpiCard

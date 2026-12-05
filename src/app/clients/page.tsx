@@ -7,7 +7,6 @@ import {
   Briefcase,
   CheckCircle2,
   FolderSearch,
-  RefreshCw,
   Search,
   UserPlus,
   Wallet,
@@ -20,9 +19,8 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { formatINR } from "@/lib/format";
 
 export default function ClientsOverviewPage() {
-  const { clients, showToast } = useAdPilot();
+  const { clients } = useAdPilot();
   const [search, setSearch] = useState("");
-  const [syncRetried, setSyncRetried] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -37,8 +35,8 @@ export default function ClientsOverviewPage() {
   }, [clients, search]);
 
   const totalSpend = clients.reduce((s, c) => s + c.totalSpend, 0);
-  const activeCount = clients.filter((c) => c.status === "Active").length + 9; // matches 12 active agency roster with 4 highlighted sample workspaces
-  const alertCount = clients.filter((c) => c.status !== "Active").length + 1;
+  const activeCount = clients.filter((c) => c.status === "Active").length;
+  const alertCount = clients.filter((c) => c.status !== "Active").length;
 
   return (
     <div className="space-y-5">
@@ -66,23 +64,19 @@ export default function ClientsOverviewPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Total Clients"
-          value={String(clients.length + 10)}
+          value={String(clients.length)}
           subtitle="Agency roster"
           icon={<Briefcase className="h-4 w-4" />}
         />
         <KpiCard
           label="Active Clients"
           value={String(activeCount)}
-          badge="+2 this month"
-          badgeTone="green"
           subtitle="Running Meta ads"
           icon={<CheckCircle2 className="h-4 w-4" />}
         />
         <KpiCard
           label="Clients with Alerts"
           value={String(alertCount)}
-          badge="CPL +18%"
-          badgeTone="amber"
           subtitle="Needs attention"
           icon={<AlertTriangle className="h-4 w-4" />}
         />
@@ -90,8 +84,6 @@ export default function ClientsOverviewPage() {
           label="Total Client Spend"
           value={formatINR(totalSpend)}
           valueColor="blue"
-          badge="+12.4%"
-          badgeTone="green"
           subtitle="Last 30 days"
           icon={<Wallet className="h-4 w-4" />}
         />
@@ -198,14 +190,13 @@ export default function ClientsOverviewPage() {
         <PaginationBar total={filtered.length} />
       </div>
 
-      {/* Prototype State Callouts (Matching Clients Overview Mockup) */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
             <FolderSearch className="h-5 w-5" />
           </div>
           <h3 className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">
-            No clients match filter
+            {clients.length === 0 ? "No client workspaces yet" : "No clients match filter"}
           </h3>
           <p className="mt-1 max-w-xs text-xs text-slate-500 dark:text-slate-400">
             Add a new client workspace to isolate Meta ad accounts, leads, and reports.
@@ -217,32 +208,7 @@ export default function ClientsOverviewPage() {
             Add New Client
           </Link>
         </div>
-
-        <div className="flex flex-col items-center justify-center rounded-xl border border-rose-200 bg-white p-8 text-center dark:border-rose-900/60 dark:bg-slate-900">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
-            <AlertTriangle className="h-5 w-5" />
-          </div>
-          <h3 className="mt-3 text-sm font-semibold text-rose-700 dark:text-rose-400">
-            {syncRetried ? "Meta Portfolio Sync Restored" : "Meta Portfolio Sync Delayed"}
-          </h3>
-          <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">
-            {syncRetried
-              ? "ABC Electronics client ad account spend refreshed in Prototype Mode."
-              : "Unable to refresh client ad account spend for ABC Electronics."}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSyncRetried(true);
-              showToast("Meta Portfolio synced", "Refreshed ad spend metrics for ABC Electronics.");
-            }}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Retry Connection</span>
-          </button>
-        </div>
-      </div>
+      ) : null}
     </div>
   );
 }

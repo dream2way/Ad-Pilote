@@ -10,32 +10,14 @@ import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatINR } from "@/lib/format";
 
-const CREATIVE_FORMATS = [
-  {
-    format: "Short-Form Video (Reels)",
-    activeAssets: 16,
-    spendShare: "54%",
-    avgCtr: "3.18%",
-    avgCpl: 252,
-    roas: "4.5x",
-  },
-  {
-    format: "Carousel",
-    activeAssets: 12,
-    spendShare: "28%",
-    avgCtr: "2.35%",
-    avgCpl: 368,
-    roas: "3.4x",
-  },
-  {
-    format: "Single Image",
-    activeAssets: 14,
-    spendShare: "18%",
-    avgCtr: "2.10%",
-    avgCpl: 318,
-    roas: "3.8x",
-  },
-];
+const CREATIVE_FORMATS: Array<{
+  format: string;
+  activeAssets: number;
+  spendShare: string;
+  avgCtr: string;
+  avgCpl: number;
+  roas: string;
+}> = [];
 
 export default function CreativeAnalyticsPage() {
   const { showToast } = useAdPilot();
@@ -70,33 +52,29 @@ export default function CreativeAnalyticsPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Video ROAS"
-          value="4.5x"
+          value="0.0x"
           valueColor="blue"
-          badge="+0.9x vs static"
-          badgeTone="green"
           icon={<Video className="h-4 w-4" />}
         />
         <KpiCard
           label="Carousel CTR"
-          value="2.35%"
+          value="0.00%"
           icon={<LayoutGrid className="h-4 w-4" />}
         />
         <KpiCard
           label="Static Image CPL"
-          value="₹318"
+          value="₹0"
           icon={<ImageIcon className="h-4 w-4" />}
         />
         <KpiCard
           label="Fatigued Creatives"
-          value="2"
-          badge="Freq > 3.5"
-          badgeTone="amber"
+          value="0"
           icon={<AlertTriangle className="h-4 w-4" />}
         />
       </div>
 
       <AnalyticsTrendCard
-        title="Creative Analytics Trend (Sample)"
+        title="Creative Analytics Trend"
         primary={{
           label: "ROAS",
           color: "#0f4c81",
@@ -156,6 +134,13 @@ export default function CreativeAnalyticsPage() {
                   </td>
                 </tr>
               ))}
+              {CREATIVE_FORMATS.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No creative format performance data available yet.
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>

@@ -3,47 +3,21 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 
-interface GlobalAuditEvent {
-  id: string;
-  timestamp: string;
-  actor: string;
-  organization: string;
-  event: string;
-  severity: "Info" | "Audit";
-}
-
-const GLOBAL_AUDIT_EVENTS: GlobalAuditEvent[] = [
-  {
-    id: "evt-1",
-    timestamp: "Today, 09:40 IST",
-    actor: "System Worker",
-    organization: "Global",
-    event: "Meta Marketing API v21.0 schema check passed",
-    severity: "Info",
-  },
-  {
-    id: "evt-2",
-    timestamp: "Today, 08:12 IST",
-    actor: "Super Admin",
-    organization: "Dream2Way Digital",
-    event: "Verified Agency Suite quota limits",
-    severity: "Audit",
-  },
-];
-
 const PAGE_SIZE = 10;
 
 export default function PlatformActivityLogsPage() {
+  const { securityLogs, selectedAgency } = useAdPilot();
   const [page, setPage] = useState(1);
 
   const paginatedEvents = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
-    return GLOBAL_AUDIT_EVENTS.slice(start, start + PAGE_SIZE);
-  }, [page]);
+    return securityLogs.slice(start, start + PAGE_SIZE);
+  }, [securityLogs, page]);
 
   return (
     <div className="space-y-5">
@@ -90,6 +64,13 @@ export default function PlatformActivityLogsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {paginatedEvents.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-500">
+                    No platform activity events recorded yet.
+                  </td>
+                </tr>
+              ) : null}
               {paginatedEvents.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 tabular-nums text-slate-600 dark:text-slate-300">
@@ -97,7 +78,7 @@ export default function PlatformActivityLogsPage() {
                   </td>
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-200">{item.actor}</td>
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">
-                    {item.organization}
+                    {selectedAgency}
                   </td>
                   <td className="px-3 py-3.5 text-slate-800 dark:text-slate-200">{item.event}</td>
                   <td className="px-5 py-3.5">
@@ -110,7 +91,7 @@ export default function PlatformActivityLogsPage() {
         </div>
 
         <PaginationBar
-          total={GLOBAL_AUDIT_EVENTS.length}
+          total={securityLogs.length}
           page={page}
           pageSize={PAGE_SIZE}
           onPageChange={setPage}

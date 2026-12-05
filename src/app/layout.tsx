@@ -14,7 +14,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "AdPilot(e) · Dream2Way Digital | Meta Ads Agency & AI Automation",
+  title: "AdPilot(e) | Meta Ads & AI Automation Workspace",
   description:
     "Multi-client Meta Ads management, AI performance diagnostics, workflow automation, and instant lead CRM platform.",
 };
