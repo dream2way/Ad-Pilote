@@ -139,5 +139,7 @@ test.describe("AdPilot(e) Smoke & Core Flows", () => {
     await page.goto("/integrations/connect");
     await expect(page.getByRole("heading", { name: "Connect Meta Account" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Continue with Facebook/i })).toBeVisible();
+    await page.getByRole("button", { name: "Access Token + Ad Account ID" }).click();
+    await expect(page.getByRole("button", { name: /Fetch & Connect Ad Account/i })).toBeVisible();
   });
 });

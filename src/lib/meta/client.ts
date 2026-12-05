@@ -304,6 +304,25 @@ interface RawPage {
   };
 }
 
+function mapRawAdAccount(raw: RawAdAccount): DiscoveredMetaAccount {
+  const spendCapMinor = Number(raw.spend_cap ?? 0);
+  const spend30d = Math.round(Number(raw.insights?.data?.[0]?.spend ?? 0));
+  const statusLabel = raw.account_status === 1 ? "Active" : "Attention Required";
+  return {
+    id: raw.id.startsWith("act_") ? raw.id : `act_${raw.account_id ?? raw.id}`,
+    name: raw.name?.trim() || `Ad Account ${raw.account_id ?? raw.id}`,
+    businessPortfolio: raw.business?.name?.trim() || "Personal / Direct Ad Account",
+    currency: formatMetaCurrency(raw.currency),
+    timezone: raw.timezone_name || "UTC",
+    spend30d: Number.isFinite(spend30d) ? spend30d : 0,
+    monthlySpendCap:
+      Number.isFinite(spendCapMinor) && spendCapMinor > 0
+        ? Math.round(spendCapMinor / 100)
+        : 250000,
+    accountStatusLabel: statusLabel,
+  };
+}
+
 export async function fetchMetaDiscovery(accessToken: string): Promise<{
   accounts: DiscoveredMetaAccount[];
   pages: DiscoveredMetaPage[];
@@ -319,24 +338,7 @@ export async function fetchMetaDiscovery(accessToken: string): Promise<{
     ).catch(() => ({ data: [] as RawPage[] })),
   ]);
 
-  const accounts: DiscoveredMetaAccount[] = (accountsRes.data ?? []).map((raw) => {
-    const spendCapMinor = Number(raw.spend_cap ?? 0);
-    const spend30d = Math.round(Number(raw.insights?.data?.[0]?.spend ?? 0));
-    const statusLabel = raw.account_status === 1 ? "Active" : "Attention Required";
-    return {
-      id: raw.id.startsWith("act_") ? raw.id : `act_${raw.account_id ?? raw.id}`,
-      name: raw.name?.trim() || `Ad Account ${raw.account_id ?? raw.id}`,
-      businessPortfolio: raw.business?.name?.trim() || "Personal / Direct Ad Account",
-      currency: formatMetaCurrency(raw.currency),
-      timezone: raw.timezone_name || "UTC",
-      spend30d: Number.isFinite(spend30d) ? spend30d : 0,
-      monthlySpendCap:
-        Number.isFinite(spendCapMinor) && spendCapMinor > 0
-          ? Math.round(spendCapMinor / 100)
-          : 250000,
-      accountStatusLabel: statusLabel,
-    };
-  });
+  const accounts: DiscoveredMetaAccount[] = (accountsRes.data ?? []).map(mapRawAdAccount);
 
   const pages: DiscoveredMetaPage[] = (pagesRes.data ?? []).map((p) => ({
     id: p.id,
@@ -349,6 +351,42 @@ export async function fetchMetaDiscovery(accessToken: string): Promise<{
   }));
 
   return { accounts, pages };
+}
+
+export async function fetchMetaAccountById(
+  adAccountId: string,
+  accessToken: string
+): Promise<{
+  accounts: DiscoveredMetaAccount[];
+  pages: DiscoveredMetaPage[];
+}> {
+  const cleaned = adAccountId.trim().replace(/^act_/i, "");
+  const cleanId = `act_${cleaned}`;
+  const [rawAccount, pagesRes] = await Promise.all([
+    graphGet<RawAdAccount>(
+      `${cleanId}?fields=id,account_id,name,currency,timezone_name,account_status,spend_cap,business{id,name},insights.date_preset(last_30d){spend}`,
+      accessToken
+    ),
+    graphGet<{ data?: RawPage[] }>(
+      "me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=50",
+      accessToken
+    ).catch(() => ({ data: [] as RawPage[] })),
+  ]);
+
+  const pages: DiscoveredMetaPage[] = (pagesRes.data ?? []).map((p) => ({
+    id: p.id,
+    name: p.name?.trim() || `Page ${p.id}`,
+    accessToken: p.access_token,
+    instagramId: p.instagram_business_account?.id,
+    instagramHandle: p.instagram_business_account?.username
+      ? `@${p.instagram_business_account.username}`
+      : undefined,
+  }));
+
+  return {
+    accounts: [mapRawAdAccount(rawAccount)],
+    pages,
+  };
 }
 
 function mapMetaObjective(rawObjective?: string): CampaignObjective {

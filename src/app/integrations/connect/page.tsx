@@ -8,13 +8,16 @@ import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
+  KeyRound,
   Loader2,
   Network,
   Sparkles,
 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { useAuth } from "@/context/AuthContext";
+import { cn } from "@/lib/format";
 import {
+  fetchMetaAccountById,
   fetchMetaDiscovery,
   getEnvMetaAppId,
   loginWithFacebookPopup,
@@ -23,6 +26,8 @@ import {
   type DiscoveredMetaAccount,
   type DiscoveredMetaPage,
 } from "@/lib/meta/client";
+
+type ConnectMethod = "facebook" | "token";
 
 export default function ConnectMetaAccountPage() {
   const router = useRouter();
@@ -37,10 +42,15 @@ export default function ConnectMetaAccountPage() {
     showToast,
   } = useAdPilot();
 
+  const [method, setMethod] = useState<ConnectMethod>("facebook");
+
   const savedAppId = integrationSettings.metaAppId?.trim() || getEnvMetaAppId();
   const [appIdDraft, setAppIdDraft] = useState(savedAppId);
   const [editingAppId, setEditingAppId] = useState(!savedAppId);
   const [clientId, setClientId] = useState(clients[0]?.id ?? "default");
+
+  const [tokenInput, setTokenInput] = useState("");
+  const [adAccountIdInput, setAdAccountIdInput] = useState("");
 
   const [connecting, setConnecting] = useState(false);
   const [importingId, setImportingId] = useState<string | null>(null);
@@ -65,7 +75,9 @@ export default function ConnectMetaAccountPage() {
     setError(null);
     if (!effectiveAppId) {
       setEditingAppId(true);
-      setError("Enter your Meta App ID first so AdPilot(e) can open the Facebook Login popup.");
+      setError(
+        "Enter your Meta App ID (from developers.facebook.com — not your Ad Account ID) before continuing."
+      );
       return;
     }
 
@@ -98,6 +110,61 @@ export default function ConnectMetaAccountPage() {
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to complete Facebook authorization."
+      );
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const handleTokenConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const cleanedToken = tokenInput.trim();
+    const cleanedAccountId = adAccountIdInput.trim();
+    if (!cleanedToken) {
+      setError("Paste a Meta Access Token first.");
+      return;
+    }
+
+    setConnecting(true);
+    try {
+      saveMetaSessionToken(cleanedToken, user?.uid);
+      setAccessToken(cleanedToken);
+
+      const result = cleanedAccountId
+        ? await fetchMetaAccountById(cleanedAccountId, cleanedToken)
+        : await fetchMetaDiscovery(cleanedToken);
+
+      saveMetaSessionPages(result.pages, user?.uid);
+      setDiscoveredAccounts(result.accounts);
+      setDiscoveredPages(result.pages);
+
+      if (cleanedAccountId && result.accounts.length === 1) {
+        await importMetaAdAccount({
+          account: result.accounts[0],
+          pages: result.pages,
+          clientId,
+          accessToken: cleanedToken,
+        });
+        router.push("/ad-accounts");
+        return;
+      }
+
+      if (result.accounts.length === 0) {
+        setError(
+          "Token is valid, but no Meta Ad Accounts were returned. Try entering a specific Ad Account ID (e.g., 5581512175303318)."
+        );
+      } else {
+        showToast(
+          "Meta token verified",
+          `Found ${result.accounts.length} Meta ad account(s) ready to import.`
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not verify Meta Access Token or fetch Ad Account."
       );
     } finally {
       setConnecting(false);
@@ -150,8 +217,8 @@ export default function ConnectMetaAccountPage() {
             Connect Meta Account
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Sign in once with Facebook to automatically import your Meta Ad Accounts, Campaigns, Ad
-            Sets, Ads, Media, and Instant Form Leads into {selectedAgency}.
+            Import your Meta Ad Accounts, Campaigns, Ad Sets, Ads, Media, and Instant Form Leads into{" "}
+            {selectedAgency}.
           </p>
         </div>
 
@@ -165,68 +232,39 @@ export default function ConnectMetaAccountPage() {
       </div>
 
       <div className="max-w-2xl space-y-5 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        {/* Meta App ID Configuration */}
-        {editingAppId ? (
-          <form
-            onSubmit={handleSaveAppId}
-            className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/60"
+        {/* Connection Method Tabs */}
+        <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+          <button
+            type="button"
+            onClick={() => {
+              setMethod("facebook");
+              setError(null);
+            }}
+            className={cn(
+              "rounded-lg py-2 text-xs font-semibold transition",
+              method === "facebook"
+                ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white"
+                : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+            )}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label
-                htmlFor="meta-app-id"
-                className="text-xs font-semibold text-slate-800 dark:text-slate-200"
-              >
-                Meta App ID
-              </label>
-              <a
-                href="https://developers.facebook.com/apps"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1456db] hover:underline dark:text-blue-400"
-              >
-                <span>Open Meta Developers</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <input
-                id="meta-app-id"
-                required
-                value={appIdDraft}
-                onChange={(e) => setAppIdDraft(e.target.value)}
-                placeholder="e.g., 1234567890123456"
-                className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              />
-              <button
-                type="submit"
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-              >
-                Save App ID
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              In your Meta App settings under <strong>Facebook Login</strong>, turn on{" "}
-              <strong>Login with the JavaScript SDK</strong> and add your domain under{" "}
-              <strong>Allowed Domains for the JavaScript SDK</strong>.
-            </p>
-          </form>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/60 px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-950/50">
-            <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              <span>
-                Meta App ID: <strong className="font-mono">{savedAppId}</strong>
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setEditingAppId(true)}
-              className="font-semibold text-[#1456db] hover:underline dark:text-blue-400"
-            >
-              Change
-            </button>
-          </div>
-        )}
+            Facebook Login Popup
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMethod("token");
+              setError(null);
+            }}
+            className={cn(
+              "rounded-lg py-2 text-xs font-semibold transition",
+              method === "token"
+                ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white"
+                : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+            )}
+          >
+            Access Token + Ad Account ID
+          </button>
+        </div>
 
         {/* Optional Workspace Selector (shown only if client workspaces exist) */}
         {clients.length > 0 ? (
@@ -259,26 +297,159 @@ export default function ConnectMetaAccountPage() {
           </div>
         ) : null}
 
-        {/* 1-Click Facebook Login Button */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <button
-            type="button"
-            disabled={connecting}
-            onClick={handleFacebookConnect}
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#1877F2] px-5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#1465d1] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {connecting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+        {method === "facebook" ? (
+          <div className="space-y-4">
+            {/* Meta App ID Configuration */}
+            {editingAppId ? (
+              <form
+                onSubmit={handleSaveAppId}
+                className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/60"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="meta-app-id"
+                    className="text-xs font-semibold text-slate-800 dark:text-slate-200"
+                  >
+                    Meta App ID (from Meta Developers — not an Ad Account ID)
+                  </label>
+                  <a
+                    href="https://developers.facebook.com/apps"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1456db] hover:underline dark:text-blue-400"
+                  >
+                    <span>Open Meta Developers</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    id="meta-app-id"
+                    required
+                    value={appIdDraft}
+                    onChange={(e) => setAppIdDraft(e.target.value)}
+                    placeholder="e.g., 1891848998617503"
+                    className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                  <button
+                    type="submit"
+                    className="h-10 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    Save App ID
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  In Meta App settings under <strong>Facebook Login</strong>, turn on{" "}
+                  <strong>Login with the JavaScript SDK</strong> and add{" "}
+                  <code>https://www.adpilotboost.com</code> under{" "}
+                  <strong>Allowed Domains for the JavaScript SDK</strong>.
+                </p>
+              </form>
             ) : (
-              <Sparkles className="h-4 w-4" />
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/60 px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-950/50">
+                <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  <span>
+                    Meta App ID: <strong className="font-mono">{savedAppId}</strong>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingAppId(true)}
+                  className="font-semibold text-[#1456db] hover:underline dark:text-blue-400"
+                >
+                  Change
+                </button>
+              </div>
             )}
-            <span>{connecting ? "Connecting to Facebook..." : "Continue with Facebook"}</span>
-          </button>
 
-          <span className="text-[11px] text-slate-400">
-            Imports Ad Accounts, Pages/IG, Campaigns, Ad Sets, Ads, Media &amp; Leads
-          </span>
-        </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                disabled={connecting}
+                onClick={handleFacebookConnect}
+                className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#1877F2] px-5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#1465d1] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {connecting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                <span>{connecting ? "Connecting to Facebook..." : "Continue with Facebook"}</span>
+              </button>
+
+              <span className="text-[11px] text-slate-400">
+                Imports Ad Accounts, Pages/IG, Campaigns, Ad Sets, Ads, Media &amp; Leads
+              </span>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleTokenConnect} className="space-y-4">
+            <div>
+              <label
+                htmlFor="direct-ad-account-id"
+                className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Meta Ad Account ID (optional — auto-discovers all accounts if left blank)
+              </label>
+              <input
+                id="direct-ad-account-id"
+                value={adAccountIdInput}
+                onChange={(e) => setAdAccountIdInput(e.target.value)}
+                placeholder="e.g., 5581512175303318 or act_5581512175303318"
+                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="meta-access-token"
+                  className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Meta Access Token (System User or Graph API Explorer) *
+                </label>
+                <a
+                  href="https://developers.facebook.com/tools/explorer/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1456db] hover:underline dark:text-blue-400"
+                >
+                  <span>Graph API Explorer</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <input
+                id="meta-access-token"
+                required
+                type="password"
+                value={tokenInput}
+                onChange={(e) => setTokenInput(e.target.value)}
+                placeholder="Paste EAAG... access token"
+                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Token stays only in your browser session memory for Graph API calls and is never saved
+                to Firestore.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={connecting}
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#1456db] px-5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#1148b8] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {connecting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <KeyRound className="h-4 w-4" />
+              )}
+              <span>
+                {connecting ? "Fetching from Meta..." : "Fetch & Connect Ad Account"}
+              </span>
+            </button>
+          </form>
+        )}
 
         {/* Discovered Meta Ad Accounts List */}
         {discoveredAccounts.length > 0 ? (
