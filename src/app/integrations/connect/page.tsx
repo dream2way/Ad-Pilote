@@ -13,10 +13,12 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { useAuth } from "@/context/AuthContext";
 import {
   fetchMetaDiscovery,
   getEnvMetaAppId,
   loginWithFacebookPopup,
+  saveMetaSessionPages,
   saveMetaSessionToken,
   type DiscoveredMetaAccount,
   type DiscoveredMetaPage,
@@ -24,6 +26,7 @@ import {
 
 export default function ConnectMetaAccountPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const {
     clients,
     adAccounts,
@@ -74,10 +77,11 @@ export default function ConnectMetaAccountPage() {
     setConnecting(true);
     try {
       const token = await loginWithFacebookPopup(effectiveAppId);
-      saveMetaSessionToken(token);
+      saveMetaSessionToken(token, user?.uid);
       setAccessToken(token);
 
       const { accounts, pages } = await fetchMetaDiscovery(token);
+      saveMetaSessionPages(pages, user?.uid);
       setDiscoveredAccounts(accounts);
       setDiscoveredPages(pages);
 
@@ -146,8 +150,8 @@ export default function ConnectMetaAccountPage() {
             Connect Meta Account
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Sign in once with Facebook to automatically import your Meta Ad Accounts and campaigns
-            into {selectedAgency}.
+            Sign in once with Facebook to automatically import your Meta Ad Accounts, Campaigns, Ad
+            Sets, Ads, Media, and Instant Form Leads into {selectedAgency}.
           </p>
         </div>
 
@@ -272,7 +276,7 @@ export default function ConnectMetaAccountPage() {
           </button>
 
           <span className="text-[11px] text-slate-400">
-            Imports Ad Accounts, Pages &amp; Campaigns automatically
+            Imports Ad Accounts, Pages/IG, Campaigns, Ad Sets, Ads, Media &amp; Leads
           </span>
         </div>
 

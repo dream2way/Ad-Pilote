@@ -6,10 +6,13 @@ import { getFirebaseServices } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
 import {
   buildConnectedAssets,
-  fetchMetaCampaigns,
+  fetchAllMetaAccountData,
   getEnvMetaAppId,
+  getMetaSessionPages,
   getMetaSessionToken,
+  saveMetaSessionPages,
   saveMetaSessionToken,
+  updateMetaObjectOnGraph,
   type DiscoveredMetaAccount,
   type DiscoveredMetaPage,
 } from "@/lib/meta/client";
@@ -146,6 +149,12 @@ function subscribeState(listener: () => void) {
 
 function getStorageKey(uid?: string | null) {
   return uid ? `${STORAGE_KEY}_${uid}` : STORAGE_KEY;
+}
+
+function mergeById<T extends { id: string }>(incoming: T[], existing: T[]): T[] {
+  if (incoming.length === 0) return existing;
+  const incomingIds = new Set(incoming.map((item) => item.id));
+  return [...incoming, ...existing.filter((item) => !incomingIds.has(item.id))];
 }
 
 function getClientSnapshot(): PersistedState {
@@ -611,17 +620,20 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   const syncAdAccount = (accountId: string) => {
     const existingAccount = state.adAccounts.find((a) => a.id === accountId);
     const sessionToken = getMetaSessionToken(user?.uid);
+    const sessionPages = getMetaSessionPages(user?.uid);
 
     if (sessionToken && existingAccount) {
       void (async () => {
         try {
-          const syncedCampaigns = await fetchMetaCampaigns(
+          const synced = await fetchAllMetaAccountData(
             accountId,
             existingAccount.clientId,
             existingAccount.clientName,
+            sessionPages,
             sessionToken
           );
-          const totalSpend = syncedCampaigns.reduce((sum, c) => sum + c.spent, 0);
+          const totalSpend = synced.campaigns.reduce((sum, c) => sum + c.spent, 0);
+          const totalLeads = synced.campaigns.reduce((sum, c) => sum + c.results, 0);
           setState((prev) => ({
             ...prev,
             adAccounts: prev.adAccounts.map((acc) =>
@@ -631,20 +643,34 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                     lastSync: "Just now",
                     permissionStatus: "Healthy",
                     spend30d: totalSpend > 0 ? totalSpend : acc.spend30d,
-                    activeCampaigns: syncedCampaigns.filter((c) => c.status === "Active").length,
+                    activeCampaigns: synced.campaigns.filter((c) => c.status === "Active").length,
                   }
                 : acc
             ),
-            campaigns: [
-              ...syncedCampaigns,
-              ...prev.campaigns.filter((c) => c.adAccountId !== accountId),
-            ],
+            campaigns: mergeById(synced.campaigns, prev.campaigns),
+            adSets: mergeById(synced.adSets, prev.adSets),
+            ads: mergeById(synced.ads, prev.ads),
+            mediaAssets: mergeById(synced.mediaAssets, prev.mediaAssets),
+            leads: mergeById(synced.leads, prev.leads),
+            clients: prev.clients.map((c) =>
+              c.id === existingAccount.clientId
+                ? {
+                    ...c,
+                    totalSpend: totalSpend > 0 ? totalSpend : c.totalSpend,
+                    totalLeads: totalLeads > 0 ? totalLeads : c.totalLeads,
+                    blendedCpl:
+                      totalLeads > 0 && totalSpend > 0
+                        ? Math.round(totalSpend / totalLeads)
+                        : c.blendedCpl,
+                  }
+                : c
+            ),
             securityLogs: [
               {
                 id: `sec-${Date.now()}`,
                 timestamp: "Just now",
                 actor: "Workspace User",
-                event: `Synced ${syncedCampaigns.length} Meta campaign(s) for ${accountId}`,
+                event: `Synced ${synced.campaigns.length} campaigns, ${synced.adSets.length} ad sets, ${synced.ads.length} ads, ${synced.mediaAssets.length} media, ${synced.leads.length} leads for ${accountId}`,
                 ipAddress: "—",
                 severity: "Info",
               },
@@ -652,8 +678,8 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             ],
           }));
           showToast(
-            "Meta Ad Account synced",
-            `Synced ${syncedCampaigns.length} campaign(s) from Meta Marketing API.`
+            "Full Meta Sync Complete",
+            `${synced.campaigns.length} campaigns · ${synced.adSets.length} ad sets · ${synced.ads.length} ads · ${synced.mediaAssets.length} media · ${synced.leads.length} leads.`
           );
         } catch (err) {
           showToast(
@@ -808,30 +834,40 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   }) => {
     if (accessToken) {
       saveMetaSessionToken(accessToken, user?.uid);
+      saveMetaSessionPages(pages, user?.uid);
     }
 
     const matchedClient = state.clients.find((c) => c.id === clientId) ?? state.clients[0];
     const resolvedClientId = matchedClient?.id ?? (clientId || "default");
     const resolvedClientName = matchedClient?.name ?? "Default Workspace";
 
-    let importedCampaigns: Campaign[] = [];
+    let synced = {
+      campaigns: [] as Campaign[],
+      adSets: [] as AdSet[],
+      ads: [] as AdCreative[],
+      mediaAssets: [] as MediaAsset[],
+      leads: [] as Lead[],
+    };
+
     if (accessToken) {
       try {
-        importedCampaigns = await fetchMetaCampaigns(
+        synced = await fetchAllMetaAccountData(
           account.id,
           resolvedClientId,
           resolvedClientName,
+          pages,
           accessToken
         );
       } catch {
-        // Still connect the ad account even if campaign insights call returns empty/restricted
+        // Still connect the ad account even if Graph sub-collections are empty/restricted
       }
     }
 
     const totalSpend =
-      importedCampaigns.length > 0
-        ? importedCampaigns.reduce((sum, c) => sum + c.spent, 0)
+      synced.campaigns.length > 0
+        ? synced.campaigns.reduce((sum, c) => sum + c.spent, 0)
         : account.spend30d;
+    const totalResults = synced.campaigns.reduce((sum, c) => sum + c.results, 0);
 
     const newAccount: MetaAdAccount = {
       id: account.id,
@@ -845,7 +881,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       permissionStatus: "Healthy",
       monthlySpendCap: account.monthlySpendCap,
       spend30d: totalSpend,
-      activeCampaigns: importedCampaigns.filter((c) => c.status === "Active").length,
+      activeCampaigns: synced.campaigns.filter((c) => c.status === "Active").length,
       assets: buildConnectedAssets(pages),
     };
 
@@ -858,26 +894,31 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       return {
         ...prev,
         adAccounts: nextAccounts,
-        campaigns:
-          importedCampaigns.length > 0
-            ? [
-                ...importedCampaigns,
-                ...prev.campaigns.filter((c) => c.adAccountId !== newAccount.id),
-              ]
-            : prev.campaigns,
-        clients: exists
-          ? prev.clients
-          : prev.clients.map((c) =>
-              c.id === resolvedClientId
-                ? { ...c, adAccountsCount: c.adAccountsCount + 1 }
-                : c
-            ),
+        campaigns: mergeById(synced.campaigns, prev.campaigns),
+        adSets: mergeById(synced.adSets, prev.adSets),
+        ads: mergeById(synced.ads, prev.ads),
+        mediaAssets: mergeById(synced.mediaAssets, prev.mediaAssets),
+        leads: mergeById(synced.leads, prev.leads),
+        clients: prev.clients.map((c) =>
+          c.id === resolvedClientId
+            ? {
+                ...c,
+                adAccountsCount: exists ? c.adAccountsCount : c.adAccountsCount + 1,
+                totalSpend: totalSpend > 0 ? totalSpend : c.totalSpend,
+                totalLeads: totalResults > 0 ? totalResults : c.totalLeads,
+                blendedCpl:
+                  totalResults > 0 && totalSpend > 0
+                    ? Math.round(totalSpend / totalResults)
+                    : c.blendedCpl,
+              }
+            : c
+        ),
         securityLogs: [
           {
             id: `sec-${Date.now()}`,
             timestamp: "Just now",
             actor: "Workspace User",
-            event: `Connected Meta Ad Account ${newAccount.name} (${newAccount.id}) via Facebook Login`,
+            event: `Connected Meta Ad Account ${newAccount.name} (${newAccount.id}): ${synced.campaigns.length} campaigns, ${synced.adSets.length} ad sets, ${synced.ads.length} ads, ${synced.mediaAssets.length} media, ${synced.leads.length} leads`,
             ipAddress: "—",
             severity: "Info",
           },
@@ -888,7 +929,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
     showToast(
       "Meta Account Connected",
-      `${newAccount.name} (${newAccount.id}) imported with ${importedCampaigns.length} campaign(s).`
+      `${newAccount.name}: ${synced.campaigns.length} campaigns, ${synced.adSets.length} ad sets, ${synced.ads.length} ads, ${synced.mediaAssets.length} media, ${synced.leads.length} leads.`
     );
   };
 
@@ -932,6 +973,20 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const updateCampaign = (id: string, patch: Partial<Campaign>) => {
     const existing = state.campaigns.find((c) => c.id === id);
+    const token = getMetaSessionToken(user?.uid);
+    if (token && /^\d+$/.test(id)) {
+      void updateMetaObjectOnGraph(
+        id,
+        { status: patch.status, dailyBudgetMajor: patch.dailyBudget },
+        token
+      ).catch((err) => {
+        showToast(
+          "Meta Ads update warning",
+          err instanceof Error ? err.message : "Could not sync update to Meta Ads Manager.",
+          "warning"
+        );
+      });
+    }
     setState((prev) => ({
       ...prev,
       campaigns: prev.campaigns.map((c) => (c.id === id ? { ...c, ...patch } : c)),
@@ -951,15 +1006,21 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleCampaignStatus = (id: string) => {
-    let nextStatus = "Paused";
     const existing = state.campaigns.find((c) => c.id === id);
+    const nextStatus: Campaign["status"] = existing?.status === "Active" ? "Paused" : "Active";
+    const token = getMetaSessionToken(user?.uid);
+    if (token && /^\d+$/.test(id)) {
+      void updateMetaObjectOnGraph(id, { status: nextStatus }, token).catch((err) => {
+        showToast(
+          "Meta Ads status sync failed",
+          err instanceof Error ? err.message : "Could not update status on Meta.",
+          "warning"
+        );
+      });
+    }
     setState((prev) => ({
       ...prev,
-      campaigns: prev.campaigns.map((c) => {
-        if (c.id !== id) return c;
-        nextStatus = c.status === "Active" ? "Paused" : "Active";
-        return { ...c, status: nextStatus as Campaign["status"] };
-      }),
+      campaigns: prev.campaigns.map((c) => (c.id === id ? { ...c, status: nextStatus } : c)),
       securityLogs: [
         {
           id: `sec-${Date.now()}`,
@@ -1044,6 +1105,20 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const updateAdSet = (id: string, patch: Partial<AdSet>) => {
     const existing = state.adSets.find((s) => s.id === id);
+    const token = getMetaSessionToken(user?.uid);
+    if (token && /^\d+$/.test(id)) {
+      void updateMetaObjectOnGraph(
+        id,
+        { status: patch.status, dailyBudgetMajor: patch.dailyBudget },
+        token
+      ).catch((err) => {
+        showToast(
+          "Meta Ad Set update warning",
+          err instanceof Error ? err.message : "Could not sync ad set changes to Meta.",
+          "warning"
+        );
+      });
+    }
     setState((prev) => ({
       ...prev,
       adSets: prev.adSets.map((s) => (s.id === id ? { ...s, ...patch } : s)),
@@ -1065,6 +1140,16 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   const toggleAdSetStatus = (id: string) => {
     const existing = state.adSets.find((s) => s.id === id);
     const nextStatus: AdSet["status"] = existing?.status === "Active" ? "Paused" : "Active";
+    const token = getMetaSessionToken(user?.uid);
+    if (token && /^\d+$/.test(id)) {
+      void updateMetaObjectOnGraph(id, { status: nextStatus }, token).catch((err) => {
+        showToast(
+          "Meta Ad Set status sync failed",
+          err instanceof Error ? err.message : "Could not update ad set status on Meta.",
+          "warning"
+        );
+      });
+    }
     setState((prev) => ({
       ...prev,
       adSets: prev.adSets.map((s) => (s.id === id ? { ...s, status: nextStatus } : s)),
