@@ -6,6 +6,7 @@ import { getFirebaseServices } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
 import {
   buildConnectedAssets,
+  clearMetaSessionToken,
   fetchAllMetaAccountData,
   getEnvMetaAppId,
   getMetaSessionPages,
@@ -622,6 +623,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     const sessionToken = getMetaSessionToken(user?.uid);
     const sessionPages = getMetaSessionPages(user?.uid);
 
+    const markAuthExpired = (message: string) => {
+      clearMetaSessionToken(user?.uid);
+      setState((prev) => ({
+        ...prev,
+        adAccounts: prev.adAccounts.map((acc) =>
+          acc.id === accountId ? { ...acc, permissionStatus: "Auth Expired" } : acc
+        ),
+      }));
+      showToast("Meta sync requires reconnect", message, "warning");
+    };
+
     if (sessionToken && existingAccount) {
       void (async () => {
         try {
@@ -682,13 +694,18 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             `${synced.campaigns.length} campaigns · ${synced.adSets.length} ad sets · ${synced.ads.length} ads · ${synced.mediaAssets.length} media · ${synced.leads.length} leads.`
           );
         } catch (err) {
-          showToast(
-            "Meta sync requires reconnect",
-            err instanceof Error ? err.message : "Reconnect via Facebook Login to refresh token.",
-            "warning"
+          markAuthExpired(
+            err instanceof Error ? err.message : "Reconnect via Integrations to refresh token."
           );
         }
       })();
+      return;
+    }
+
+    if (existingAccount && !INITIAL_AD_ACCOUNTS.some((a) => a.id === accountId)) {
+      markAuthExpired(
+        "No active Meta token in this browser session. Click Reconnect to refresh it."
+      );
       return;
     }
 

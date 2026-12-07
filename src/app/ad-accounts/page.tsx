@@ -142,28 +142,29 @@ export default function AdAccountsPage() {
                         >
                           Sync Now
                         </button>
+                      ) : acc.permissionStatus === "Auth Expired" ? (
+                        <Link
+                          href="/integrations/connect"
+                          className="rounded-lg bg-[#1456db] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+                        >
+                          Reconnect
+                        </Link>
                       ) : (
                         <button
                           type="button"
                           onClick={() => reconnectAdAccount(acc.id)}
-                          className={
-                            acc.permissionStatus === "Auth Expired"
-                              ? "rounded-lg bg-[#1456db] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
-                              : "rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                          }
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         >
                           Reconnect
                         </button>
                       )}
-                      {acc.permissionStatus !== "Auth Expired" ? (
-                        <button
-                          type="button"
-                          onClick={() => disconnectAdAccount(acc.id)}
-                          className="text-xs font-medium text-rose-600 hover:underline dark:text-rose-400"
-                        >
-                          Disconnect
-                        </button>
-                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => disconnectAdAccount(acc.id)}
+                        className="text-xs font-medium text-rose-600 hover:underline dark:text-rose-400"
+                      >
+                        Disconnect
+                      </button>
                     </div>
                   </td>
                 </tr>

@@ -914,8 +914,9 @@ export async function fetchAllMetaAccountData(
   pages: DiscoveredMetaPage[],
   accessToken: string
 ): Promise<FullMetaSyncResult> {
+  // Let primary campaign fetch surface auth/token errors instead of reporting 0 results
   const [campaigns, adSets, ads, mediaAssets, leads] = await Promise.all([
-    fetchMetaCampaigns(adAccountId, clientId, clientName, accessToken).catch(() => []),
+    fetchMetaCampaigns(adAccountId, clientId, clientName, accessToken),
     fetchMetaAdSets(adAccountId, clientId, clientName, accessToken).catch(() => []),
     fetchMetaAds(adAccountId, clientId, clientName, pages, accessToken).catch(() => []),
     fetchMetaMediaAssets(adAccountId, clientId, clientName, accessToken).catch(() => []),
