@@ -419,20 +419,67 @@ interface RawInsight {
   action_values?: Array<{ action_type?: string; value?: string }>;
 }
 
+const LEAD_ACTION_PRIORITY = [
+  "lead",
+  "onsite_conversion.lead_grouped",
+  "leadgen_grouped",
+  "onsite_web_lead",
+  "onsite_conversion.lead",
+  "offsite_conversion.fb_pixel_lead",
+  "click_to_call_native_call_placed",
+  "call_placed",
+  "onsite_conversion.call_placed",
+  "click_to_call_call_confirm",
+  "onsite_conversion.messaging_user_call_placed",
+  "click_to_call",
+  "click_to_call_native_20s_call_connect",
+  "click_to_call_native_60s_call_connect",
+  "onsite_conversion.messaging_conversation_started_7d",
+  "onsite_conversion.total_messaging_connection",
+  "onsite_conversion.messaging_first_reply",
+  "offsite_conversion.fb_pixel_complete_registration",
+  "complete_registration",
+  "contact_total",
+] as const;
+
+const PURCHASE_ACTION_PRIORITY = [
+  "purchase",
+  "offsite_conversion.fb_pixel_purchase",
+  "onsite_conversion.purchase",
+] as const;
+
+function pickActionCount(
+  actions: RawInsight["actions"],
+  priorityOrder: readonly string[],
+  fallbackPattern?: RegExp
+): number {
+  if (!actions || actions.length === 0) return 0;
+
+  for (const actionType of priorityOrder) {
+    const match = actions.find((a) => a.action_type === actionType);
+    const val = Math.round(Number(match?.value ?? 0)) || 0;
+    if (val > 0) return val;
+  }
+
+  if (fallbackPattern) {
+    for (const action of actions) {
+      if (action.action_type && fallbackPattern.test(action.action_type)) {
+        const val = Math.round(Number(action.value ?? 0)) || 0;
+        if (val > 0) return val;
+      }
+    }
+  }
+
+  return 0;
+}
+
 function extractLeadAndPurchaseCounts(actions?: RawInsight["actions"]) {
-  const leadAction = actions?.find(
-    (a) =>
-      a.action_type === "lead" ||
-      a.action_type === "onsite_conversion.lead_grouped" ||
-      a.action_type === "offsite_conversion.fb_pixel_lead"
+  const leads = pickActionCount(
+    actions,
+    LEAD_ACTION_PRIORITY,
+    /(?:^|\.)(?:.*lead.*|.*call_placed.*|.*call_connect.*|.*call_confirm.*)$/i
   );
-  const purchaseAction = actions?.find(
-    (a) =>
-      a.action_type === "purchase" ||
-      a.action_type === "offsite_conversion.fb_pixel_purchase"
-  );
-  const leads = Math.round(Number(leadAction?.value ?? 0)) || 0;
-  const purchases = Math.round(Number(purchaseAction?.value ?? 0)) || 0;
+  const purchases = pickActionCount(actions, PURCHASE_ACTION_PRIORITY);
   return { leads, purchases };
 }
 
