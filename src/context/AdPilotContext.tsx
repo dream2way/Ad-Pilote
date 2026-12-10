@@ -87,6 +87,7 @@ export interface ToastItem {
 
 interface IntegrationSettings {
   autoSyncInsights: boolean;
+  syncIntervalMinutes?: 1 | 5 | 15 | 30;
   instantLeadWebhook: boolean;
   webhookUrl: string;
   metaAppId?: string;
@@ -150,6 +151,7 @@ function getInitialPersistedState(): PersistedState {
     scheduledReports: INITIAL_SCHEDULED_REPORTS,
     integrationSettings: {
       autoSyncInsights: true,
+      syncIntervalMinutes: 1,
       instantLeadWebhook: true,
       webhookUrl: "",
       metaAppId: getEnvMetaAppId(),
@@ -178,6 +180,65 @@ function mergeById<T extends { id: string }>(incoming: T[], existing: T[]): T[] 
   if (incoming.length === 0) return existing;
   const incomingIds = new Set(incoming.map((item) => item.id));
   return [...incoming, ...existing.filter((item) => !incomingIds.has(item.id))];
+}
+
+function reconcileAccountEntities(params: {
+  accountId: string;
+  synced: FullMetaSyncResult;
+  prevCampaigns: Campaign[];
+  prevAdSets: AdSet[];
+  prevAds: AdCreative[];
+}) {
+  const { accountId, synced, prevCampaigns, prevAdSets, prevAds } = params;
+  const cleanAccountId = accountId.startsWith("act_") ? accountId : `act_${accountId}`;
+  const matchesAccount = (adAccId: string) =>
+    adAccId === accountId || adAccId === cleanAccountId;
+
+  const incomingCampaignIds = new Set(synced.campaigns.map((c) => c.id));
+  const replacedAccountCampaignIds = new Set(
+    prevCampaigns
+      .filter((c) => matchesAccount(c.adAccountId) && c.status !== "Draft")
+      .map((c) => c.id)
+  );
+
+  const campaigns: Campaign[] = [
+    ...synced.campaigns,
+    ...prevCampaigns.filter(
+      (c) =>
+        !incomingCampaignIds.has(c.id) &&
+        !(matchesAccount(c.adAccountId) && c.status !== "Draft")
+    ),
+  ];
+
+  const validCampaignIds = new Set(campaigns.map((c) => c.id));
+
+  const adSets: AdSet[] =
+    synced.adSetsSynced !== false
+      ? [
+          ...synced.adSets,
+          ...prevAdSets.filter(
+            (a) =>
+              !synced.adSets.some((inc) => inc.id === a.id) &&
+              !replacedAccountCampaignIds.has(a.campaignId) &&
+              validCampaignIds.has(a.campaignId)
+          ),
+        ]
+      : mergeById(synced.adSets, prevAdSets);
+
+  const ads: AdCreative[] =
+    synced.adsSynced !== false
+      ? [
+          ...synced.ads,
+          ...prevAds.filter(
+            (a) =>
+              !synced.ads.some((inc) => inc.id === a.id) &&
+              !replacedAccountCampaignIds.has(a.campaignId) &&
+              validCampaignIds.has(a.campaignId)
+          ),
+        ]
+      : mergeById(synced.ads, prevAds);
+
+  return { campaigns, adSets, ads };
 }
 
 function getClientSnapshot(): PersistedState {
@@ -278,6 +339,7 @@ interface AdPilotContextValue extends PersistedState {
     accountId: string,
     options?: { silent?: boolean; dateRange?: DateRangeSelection }
   ) => void;
+  syncAllAccounts: (options?: { silent?: boolean }) => void;
   reconnectAdAccount: (accountId: string) => void;
   disconnectAdAccount: (accountId: string) => void;
   toggleAdAccountHidden: (accountId: string) => void;
@@ -936,70 +998,79 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             synced.campaigns.reduce((sum, c) => sum + c.spent, 0)
           );
           const totalLeads = synced.campaigns.reduce((sum, c) => sum + c.results, 0);
-          setState((prev) => ({
-            ...prev,
-            adAccounts: prev.adAccounts.map((acc) =>
-              acc.id === accountId
-                ? {
-                    ...acc,
-                    lastSync: "Just now",
-                    permissionStatus: "Healthy",
-                    spend30d: totalSpend,
-                    activeCampaigns: synced.campaigns.filter((c) => c.status === "Active").length,
-                    ...(synced.accountFunds
-                      ? {
-                          adsFund: synced.accountFunds.adsFund,
-                          balance: synced.accountFunds.balance,
-                          isPrepayAccount: synced.accountFunds.isPrepayAccount,
-                          fundingSourceDisplay: synced.accountFunds.fundingSourceDisplay,
-                          accountStatusCode: synced.accountFunds.accountStatusCode,
-                          monthlySpendCap:
-                            synced.accountFunds.monthlySpendCap ?? acc.monthlySpendCap,
-                        }
-                      : {}),
-                  }
-                : acc
-            ),
-            campaigns: mergeById(synced.campaigns, prev.campaigns),
-            adSets: mergeById(synced.adSets, prev.adSets),
-            ads: mergeById(synced.ads, prev.ads),
-            mediaAssets: mergeById(synced.mediaAssets, prev.mediaAssets),
-            leads: mergeById(synced.leads, prev.leads),
-            dailyTrendsByAccount: {
-              ...(prev.dailyTrendsByAccount ?? {}),
-              [accountId]: synced.dailyTrend,
-            },
-            prevPeriodSummaryByAccount: synced.prevPeriodSummary
-              ? {
-                  ...(prev.prevPeriodSummaryByAccount ?? {}),
-                  [accountId]: synced.prevPeriodSummary,
-                }
-              : prev.prevPeriodSummaryByAccount,
-            clients: prev.clients.map((c) =>
-              c.id === existingAccount.clientId
-                ? {
-                    ...c,
-                    totalSpend: totalSpend > 0 ? totalSpend : c.totalSpend,
-                    totalLeads: totalLeads > 0 ? totalLeads : c.totalLeads,
-                    blendedCpl:
-                      totalLeads > 0 && totalSpend > 0
-                        ? calculateCpl(totalSpend, totalLeads)
-                        : c.blendedCpl,
-                  }
-                : c
-            ),
-            securityLogs: [
-              {
-                id: `sec-${Date.now()}`,
-                timestamp: "Just now",
-                actor: "Workspace User",
-                event: `Synced ${synced.campaigns.length} campaigns, ${synced.adSets.length} ad sets, ${synced.ads.length} ads, ${synced.mediaAssets.length} media, ${synced.leads.length} leads for ${accountId}`,
-                ipAddress: "—",
-                severity: "Info",
+          setState((prev) => {
+            const reconciled = reconcileAccountEntities({
+              accountId,
+              synced,
+              prevCampaigns: prev.campaigns,
+              prevAdSets: prev.adSets,
+              prevAds: prev.ads,
+            });
+            return {
+              ...prev,
+              adAccounts: prev.adAccounts.map((acc) =>
+                acc.id === accountId
+                  ? {
+                      ...acc,
+                      lastSync: "Just now",
+                      permissionStatus: "Healthy",
+                      spend30d: totalSpend,
+                      activeCampaigns: synced.campaigns.filter((c) => c.status === "Active").length,
+                      ...(synced.accountFunds
+                        ? {
+                            adsFund: synced.accountFunds.adsFund,
+                            balance: synced.accountFunds.balance,
+                            isPrepayAccount: synced.accountFunds.isPrepayAccount,
+                            fundingSourceDisplay: synced.accountFunds.fundingSourceDisplay,
+                            accountStatusCode: synced.accountFunds.accountStatusCode,
+                            monthlySpendCap:
+                              synced.accountFunds.monthlySpendCap ?? acc.monthlySpendCap,
+                          }
+                        : {}),
+                    }
+                  : acc
+              ),
+              campaigns: reconciled.campaigns,
+              adSets: reconciled.adSets,
+              ads: reconciled.ads,
+              mediaAssets: mergeById(synced.mediaAssets, prev.mediaAssets),
+              leads: mergeById(synced.leads, prev.leads),
+              dailyTrendsByAccount: {
+                ...(prev.dailyTrendsByAccount ?? {}),
+                [accountId]: synced.dailyTrend,
               },
-              ...prev.securityLogs,
-            ],
-          }));
+              prevPeriodSummaryByAccount: synced.prevPeriodSummary
+                ? {
+                    ...(prev.prevPeriodSummaryByAccount ?? {}),
+                    [accountId]: synced.prevPeriodSummary,
+                  }
+                : prev.prevPeriodSummaryByAccount,
+              clients: prev.clients.map((c) =>
+                c.id === existingAccount.clientId
+                  ? {
+                      ...c,
+                      totalSpend: totalSpend > 0 ? totalSpend : c.totalSpend,
+                      totalLeads: totalLeads > 0 ? totalLeads : c.totalLeads,
+                      blendedCpl:
+                        totalLeads > 0 && totalSpend > 0
+                          ? calculateCpl(totalSpend, totalLeads)
+                          : c.blendedCpl,
+                    }
+                  : c
+              ),
+              securityLogs: [
+                {
+                  id: `sec-${Date.now()}`,
+                  timestamp: "Just now",
+                  actor: "Workspace User",
+                  event: `Synced ${synced.campaigns.length} campaigns, ${synced.adSets.length} ad sets, ${synced.ads.length} ads, ${synced.mediaAssets.length} media, ${synced.leads.length} leads for ${accountId}`,
+                  ipAddress: "—",
+                  severity: "Info",
+                },
+                ...prev.securityLogs,
+              ],
+            };
+          });
           if (!silent) {
             showToast(
               "Full Meta Sync Complete",
@@ -1054,6 +1125,38 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     showToast("Meta Ad Account synced", `Updated sync timestamp for ${accountId}.`);
   };
 
+  const syncAllAccounts = (options?: { silent?: boolean }) => {
+    const token = getActiveMetaToken();
+    const realAccounts = state.adAccounts.filter(
+      (acc) => !acc.hidden && !INITIAL_AD_ACCOUNTS.some((init) => init.id === acc.id)
+    );
+    if (realAccounts.length === 0) {
+      if (!options?.silent) {
+        showToast("No Meta Accounts Connected", "Connect a Meta Ad Account first under Integrations.", "info");
+      }
+      return;
+    }
+    if (!token) {
+      if (!options?.silent) {
+        showToast("Meta reconnect required", "Connect your Meta token under Integrations to sync live data.", "warning");
+      }
+      return;
+    }
+
+    const stampKey = user?.uid
+      ? `adpilote_last_autosync_${user.uid}`
+      : "adpilote_last_autosync";
+    try {
+      window.localStorage.setItem(stampKey, String(Date.now()));
+    } catch {
+      // Ignore storage errors
+    }
+
+    for (const acc of realAccounts) {
+      syncAdAccount(acc.id, { silent: options?.silent, dateRange: dateRangeSelection });
+    }
+  };
+
   const setDateRangeSelection = (next: DateRangeSelection) => {
     setDateRangeSelectionState(next);
     const token = getActiveMetaToken();
@@ -1074,8 +1177,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     autoSyncRunnerRef.current = () => {
       if (!state.integrationSettings.autoSyncInsights) return;
-      const token =
-        state.integrationSettings.metaAccessToken?.trim() || getMetaSessionToken(user?.uid);
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (activeSyncCount > 0) return;
+
+      const token = getActiveMetaToken();
       if (!token) return;
 
       const realAccounts = state.adAccounts.filter(
@@ -1083,15 +1188,16 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       );
       if (realAccounts.length === 0) return;
 
+      const intervalMinutes = state.integrationSettings.syncIntervalMinutes ?? 1;
+      const intervalMs = Math.max(1, intervalMinutes) * 60 * 1000;
       const stampKey = user?.uid
         ? `adpilote_last_autosync_${user.uid}`
         : "adpilote_last_autosync";
       const now = Date.now();
-      const fifteenMinutesMs = 15 * 60 * 1000;
       try {
         const lastRaw = window.localStorage.getItem(stampKey);
         const lastTs = lastRaw ? Number(lastRaw) : 0;
-        if (Number.isFinite(lastTs) && now - lastTs < fifteenMinutesMs) {
+        if (Number.isFinite(lastTs) && now - lastTs < intervalMs) {
           return;
         }
         window.localStorage.setItem(stampKey, String(now));
@@ -1107,7 +1213,8 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!state.integrationSettings.autoSyncInsights) return;
-    if (!state.integrationSettings.metaAccessToken?.trim()) return;
+    const intervalMinutes = state.integrationSettings.syncIntervalMinutes ?? 1;
+    const intervalMs = Math.max(1, intervalMinutes) * 60 * 1000;
 
     const initialTimer = setTimeout(() => {
       autoSyncRunnerRef.current();
@@ -1115,15 +1222,25 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
     const intervalId = setInterval(() => {
       autoSyncRunnerRef.current();
-    }, 15 * 60 * 1000);
+    }, intervalMs);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        autoSyncRunnerRef.current();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       clearTimeout(initialTimer);
       clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [
     state.integrationSettings.autoSyncInsights,
+    state.integrationSettings.syncIntervalMinutes,
     state.integrationSettings.metaAccessToken,
+    state.adAccounts.length,
     user?.uid,
   ]);
 
@@ -1469,12 +1586,20 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         ? prev.adAccounts.map((a) => (a.id === newAccount.id ? newAccount : a))
         : [newAccount, ...prev.adAccounts];
 
+      const reconciled = reconcileAccountEntities({
+        accountId: newAccount.id,
+        synced,
+        prevCampaigns: prev.campaigns,
+        prevAdSets: prev.adSets,
+        prevAds: prev.ads,
+      });
+
       return {
         ...prev,
         adAccounts: nextAccounts,
-        campaigns: mergeById(synced.campaigns, prev.campaigns),
-        adSets: mergeById(synced.adSets, prev.adSets),
-        ads: mergeById(synced.ads, prev.ads),
+        campaigns: reconciled.campaigns,
+        adSets: reconciled.adSets,
+        ads: reconciled.ads,
         mediaAssets: mergeById(synced.mediaAssets, prev.mediaAssets),
         leads: mergeById(synced.leads, prev.leads),
         dailyTrendsByAccount: {
@@ -3078,6 +3203,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         toggleClientHidden,
         deleteClient,
         syncAdAccount,
+        syncAllAccounts,
         reconnectAdAccount,
         disconnectAdAccount,
         toggleAdAccountHidden,

@@ -2,14 +2,23 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Check, Network, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Network, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { cn } from "@/lib/format";
 
 export default function IntegrationSettingsPage() {
-  const { integrationSettings, updateIntegrationSettings, clearMetaConnection } = useAdPilot();
+  const {
+    integrationSettings,
+    updateIntegrationSettings,
+    clearMetaConnection,
+    syncAllAccounts,
+    syncingInsights,
+  } = useAdPilot();
   const [autoSync, setAutoSync] = useState(integrationSettings.autoSyncInsights);
+  const [syncIntervalMinutes, setSyncIntervalMinutes] = useState<1 | 5 | 15 | 30>(
+    integrationSettings.syncIntervalMinutes ?? 1
+  );
   const [instantWebhook, setInstantWebhook] = useState(
     integrationSettings.instantLeadWebhook
   );
@@ -23,6 +32,7 @@ export default function IntegrationSettingsPage() {
     e.preventDefault();
     updateIntegrationSettings({
       autoSyncInsights: autoSync,
+      syncIntervalMinutes,
       instantLeadWebhook: instantWebhook,
       metaAppId: metaAppId.trim(),
     });
@@ -43,13 +53,24 @@ export default function IntegrationSettingsPage() {
           </p>
         </div>
 
-        <Link
-          href="/ad-accounts"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-        >
-          <Network className="h-3.5 w-3.5" />
-          <span>Connected Accounts</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={syncingInsights}
+            onClick={() => syncAllAccounts()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", syncingInsights && "animate-spin")} />
+            <span>{syncingInsights ? "Syncing Meta..." : "Sync Everything Now"}</span>
+          </button>
+          <Link
+            href="/ad-accounts"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <Network className="h-3.5 w-3.5" />
+            <span>Connected Accounts</span>
+          </Link>
+        </div>
       </div>
 
       <form
@@ -62,24 +83,54 @@ export default function IntegrationSettingsPage() {
           className="flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 text-left transition hover:border-blue-200 dark:border-slate-800 dark:bg-slate-950/50"
         >
           <div>
-            <div className="text-xs font-semibold text-slate-900 dark:text-white">
-              Auto-Sync Meta Insights
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                Auto-Sync Everything from Meta
+              </div>
+              <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Refresh campaigns, ad sets, ads, funds, leads &amp; deletions every{" "}
+                {syncIntervalMinutes === 1 ? "1 minute" : `${syncIntervalMinutes} minutes`}
+              </div>
             </div>
-            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Refresh campaign metrics every 15 minutes
+            <span
+              className={cn(
+                "flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition",
+                autoSync
+                  ? "bg-[#1456db] text-white"
+                  : "border border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900"
+              )}
+            >
+              {autoSync ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : null}
+            </span>
+          </button>
+
+          {autoSync ? (
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+              <label
+                htmlFor="settings-sync-interval"
+                className="mb-1 block text-xs font-semibold text-slate-900 dark:text-white"
+              >
+                Auto-Sync Interval
+              </label>
+              <select
+                id="settings-sync-interval"
+                value={syncIntervalMinutes}
+                onChange={(e) => {
+                  const next = Number(e.target.value) as 1 | 5 | 15 | 30;
+                  setSyncIntervalMinutes(next);
+                  updateIntegrationSettings({ syncIntervalMinutes: next });
+                }}
+                className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none sm:w-64 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                <option value={1}>Every 1 minute (Live)</option>
+                <option value={5}>Every 5 minutes</option>
+                <option value={15}>Every 15 minutes</option>
+                <option value={30}>Every 30 minutes</option>
+              </select>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Syncs campaigns, ad sets, ads, account balance, media &amp; leads automatically while AdPilot is open, removing deleted Meta campaigns.
+              </p>
             </div>
-          </div>
-          <span
-            className={cn(
-              "flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition",
-              autoSync
-                ? "bg-[#1456db] text-white"
-                : "border border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900"
-            )}
-          >
-            {autoSync ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : null}
-          </span>
-        </button>
+          ) : null}
 
         <button
           type="button"

@@ -53,7 +53,7 @@ export default function CreateCampaignWizardPage() {
   const { clients, adAccounts, mediaAssets, addCampaign, addAdSet, addAd, showToast } =
     useAdPilot();
   const queryMode = searchParams.get("mode");
-  const builderMode: "ai" | "manual" = queryMode === "manual" ? "manual" : "ai";
+  const builderMode: "ai" | "manual" = queryMode === "ai" ? "ai" : "manual";
   const setBuilderMode = (next: "ai" | "manual") => {
     router.replace(`/campaigns/new?mode=${next}`);
   };

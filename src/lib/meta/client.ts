@@ -100,6 +100,8 @@ export interface FullMetaSyncResult {
   dailyTrend: DailyMetricPoint[];
   prevPeriodSummary?: PeriodSummaryMetrics | null;
   accountFunds?: MetaAccountFundsInfo | null;
+  adSetsSynced?: boolean;
+  adsSynced?: boolean;
 }
 
 export interface MetaTokenInfo {
@@ -729,6 +731,11 @@ function computeRoas(spent: number, actionValues?: RawInsight["action_values"]):
   return purchaseVal > 0 ? Math.round((purchaseVal / spent) * 10) / 10 : 0;
 }
 
+function isLiveMetaEntity(effectiveStatus?: string, status?: string): boolean {
+  const normalized = (effectiveStatus ?? status ?? "").toUpperCase();
+  return normalized !== "DELETED" && normalized !== "ARCHIVED";
+}
+
 export async function fetchMetaCampaigns(
   adAccountId: string,
   clientId: string,
@@ -743,7 +750,9 @@ export async function fetchMetaCampaigns(
     accessToken
   );
 
-  return (res.data ?? []).map((raw) => {
+  return (res.data ?? [])
+    .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
+    .map((raw) => {
     const objective = mapMetaObjective(raw.objective);
     const insight = raw.insights?.data?.[0];
     const spent = roundCurrency(Number(insight?.spend ?? 0));
@@ -835,7 +844,9 @@ export async function fetchMetaAdSets(
     accessToken
   );
 
-  return (res.data ?? []).map((raw) => {
+  return (res.data ?? [])
+    .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
+    .map((raw) => {
     const insight = raw.insights?.data?.[0];
     const spent = roundCurrency(Number(insight?.spend ?? 0));
     const reach = Math.round(Number(insight?.reach ?? 0)) || 0;
@@ -930,7 +941,9 @@ export async function fetchMetaAds(
 
   const primaryPage = pages[0];
 
-  return (res.data ?? []).map((raw) => {
+  return (res.data ?? [])
+    .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
+    .map((raw) => {
     const insight = raw.insights?.data?.[0];
     const spent = roundCurrency(Number(insight?.spend ?? 0));
     const impressions = Math.round(Number(insight?.impressions ?? 0)) || 0;
@@ -1213,12 +1226,21 @@ export async function fetchAllMetaAccountData(
   accessToken: string,
   dateRange?: DateRangeSelection
 ): Promise<FullMetaSyncResult> {
+  let adSetsSynced = true;
+  let adsSynced = true;
+
   // Let primary campaign fetch surface auth/token errors instead of reporting 0 results
   const [campaigns, adSets, ads, mediaAssets, leads, dailyTrend, prevPeriodSummary, accountFunds] =
     await Promise.all([
       fetchMetaCampaigns(adAccountId, clientId, clientName, accessToken, dateRange),
-      fetchMetaAdSets(adAccountId, clientId, clientName, accessToken, dateRange).catch(() => []),
-      fetchMetaAds(adAccountId, clientId, clientName, pages, accessToken, dateRange).catch(() => []),
+      fetchMetaAdSets(adAccountId, clientId, clientName, accessToken, dateRange).catch(() => {
+        adSetsSynced = false;
+        return [];
+      }),
+      fetchMetaAds(adAccountId, clientId, clientName, pages, accessToken, dateRange).catch(() => {
+        adsSynced = false;
+        return [];
+      }),
       fetchMetaMediaAssets(adAccountId, clientId, clientName, accessToken).catch(() => []),
       fetchMetaPageLeads(pages, clientId, clientName).catch(() => []),
       fetchMetaDailyTrend(adAccountId, accessToken, dateRange).catch(() => []),
@@ -1235,6 +1257,8 @@ export async function fetchAllMetaAccountData(
     dailyTrend,
     prevPeriodSummary,
     accountFunds,
+    adSetsSynced,
+    adsSynced,
   };
 }
 

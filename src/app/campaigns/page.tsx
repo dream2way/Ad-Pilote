@@ -2,13 +2,13 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, Megaphone, PauseCircle, PlayCircle, Plus, Search, Sparkles, Wallet } from "lucide-react";
+import { ChevronDown, Megaphone, PauseCircle, PlayCircle, Plus, RefreshCw, Search, Sparkles, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { formatExactINR, formatIndianNumber, formatINR, roundCurrency } from "@/lib/format";
+import { cn, formatExactINR, formatIndianNumber, formatINR, roundCurrency } from "@/lib/format";
 
 export default function CampaignsPage() {
   const {
@@ -16,6 +16,8 @@ export default function CampaignsPage() {
     clients,
     toggleCampaignStatus,
     duplicateCampaign,
+    syncAllAccounts,
+    syncingInsights,
   } = useAdPilot();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All Status" | "Active" | "Paused" | "Draft">(
@@ -66,6 +68,15 @@ export default function CampaignsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={syncingInsights}
+            onClick={() => syncAllAccounts()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", syncingInsights && "animate-spin")} />
+            <span>{syncingInsights ? "Syncing..." : "Sync Meta Now"}</span>
+          </button>
           <Link
             href="/campaigns/new?mode=ai"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 text-xs font-semibold text-[#1456db] transition hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
