@@ -19,7 +19,7 @@ import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatINR } from "@/lib/format";
+import { calculateCpl, formatExactINR } from "@/lib/format";
 
 export default function AdDetailsPage() {
   const searchParams = useSearchParams();
@@ -45,7 +45,7 @@ export default function AdDetailsPage() {
     );
   }
 
-  const cpl = ad.leads > 0 ? Math.round(ad.spent / ad.leads) : 0;
+  const cpl = calculateCpl(ad.spent, ad.leads);
 
   const handleSaveCopy = (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,7 +106,7 @@ export default function AdDetailsPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Ad Spend"
-          value={formatINR(ad.spent)}
+          value={formatExactINR(ad.spent)}
           valueColor="blue"
           icon={<Wallet className="h-4 w-4" />}
         />
@@ -120,7 +120,7 @@ export default function AdDetailsPage() {
         <KpiCard
           label="Leads"
           value={String(ad.leads)}
-          badge={cpl > 0 ? `${formatINR(cpl)} CPL` : "Pending"}
+          badge={cpl > 0 ? `${formatExactINR(cpl)} CPL` : "Pending"}
           badgeTone="green"
           icon={<UserSquare className="h-4 w-4" />}
         />

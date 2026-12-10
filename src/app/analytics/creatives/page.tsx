@@ -8,7 +8,7 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
-import { downloadCSV, formatINR } from "@/lib/format";
+import { downloadCSV, formatExactINR } from "@/lib/format";
 
 const CREATIVE_FORMATS: Array<{
   format: string;
@@ -127,7 +127,7 @@ export default function CreativeAnalyticsPage() {
                     {row.avgCtr}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(row.avgCpl)}
+                    {row.avgCpl ? formatExactINR(row.avgCpl) : "—"}
                   </td>
                   <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
                     {row.roas}

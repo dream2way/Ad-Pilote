@@ -8,7 +8,7 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
-import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
+import { downloadCSV, formatExactINR, formatIndianNumber } from "@/lib/format";
 
 const AUDIENCE_SEGMENTS: Array<{
   segment: string;
@@ -121,13 +121,13 @@ export default function AudienceAnalyticsPage() {
                     {formatIndianNumber(row.reach)}
                   </td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                    {formatINR(row.spend)}
+                    {formatExactINR(row.spend)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {row.leads}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(row.cpl)}
+                    {row.cpl ? formatExactINR(row.cpl) : "—"}
                   </td>
                   <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
                     {row.conversionRate}

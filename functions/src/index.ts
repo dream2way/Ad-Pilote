@@ -1,0 +1,352 @@
+import { getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { defineSecret } from "firebase-functions/params";
+import { onRequest } from "firebase-functions/v2/https";
+
+if (getApps().length === 0) {
+  initializeApp();
+}
+
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
+
+interface ChatHistoryItem {
+  sender: "user" | "assistant";
+  content: string;
+}
+
+interface MediaFrameInput {
+  mimeType: string;
+  data: string;
+}
+
+interface AnalystRequestBody {
+  mode?: "chat" | "campaign_builder";
+  prompt?: string;
+  history?: ChatHistoryItem[];
+  workspaceContext?: unknown;
+  campaignBrief?: unknown;
+  mediaFrames?: MediaFrameInput[];
+}
+
+interface GeminiStructuredResponse {
+  reply: string;
+  recommendation?: {
+    estimateText: string;
+    actionLabel: string;
+    campaignId?: string;
+    actionType?: "update_budget" | "pause_campaign" | "resume_campaign";
+    suggestedDailyBudget?: number;
+  } | null;
+  blueprint?: unknown;
+}
+
+export const aiAnalyst = onRequest(
+  {
+    region: "us-central1",
+    cors: true,
+    secrets: [geminiApiKey],
+    maxInstances: 10,
+    timeoutSeconds: 120,
+  },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method not allowed" });
+      return;
+    }
+
+    const authHeader = req.headers.authorization || "";
+    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!idToken) {
+      res.status(401).json({ error: "Missing Firebase Auth token" });
+      return;
+    }
+
+    try {
+      await getAuth().verifyIdToken(idToken);
+    } catch {
+      res.status(401).json({ error: "Invalid or expired Firebase Auth token" });
+      return;
+    }
+
+    const body = (req.body ?? {}) as AnalystRequestBody;
+    const mode = body.mode === "campaign_builder" ? "campaign_builder" : "chat";
+    const prompt = (body.prompt ?? "").trim();
+    if (mode === "chat" && !prompt) {
+      res.status(400).json({ error: "Prompt is required" });
+      return;
+    }
+    if (mode === "campaign_builder" && !body.campaignBrief) {
+      res.status(400).json({ error: "campaignBrief is required in campaign_builder mode" });
+      return;
+    }
+
+    const apiKey = geminiApiKey.value();
+    if (!apiKey) {
+      res.status(503).json({ error: "GEMINI_API_KEY secret is not configured" });
+      return;
+    }
+
+    const systemInstruction =
+      mode === "campaign_builder"
+        ? [
+            "You are AdPilot AI, an elite Meta Ads Media Buyer & Creative Strategist specializing in achieving the lowest Cost Per Qualified Lead (CPL + real lead quality, preventing fake/sample/accidental leads).",
+            "Analyze: (1) past campaign, ad set, ad, daily trend, and CRM lead quality performance in workspaceContext; (2) the client's campaign brief (budget, objective, offer, targeting, lead form quality & qualifierQuestion); and (3) the attached current media file metadata and any visual frame(s).",
+            "Never invent historical metrics not present in workspaceContext.",
+            "Format currency in Indian Rupees (₹) with 2 decimals when fractional.",
+            "Design a practical Meta campaign optimized for BOTH lowest CPL and verified real buyer intent (NO fake/sample/accidental leads): exclude Audience Network, avoid blank 1-click autofill traps, pre-qualify buyers in the ad copy & first 3 seconds, and include Higher Intent review / SMS phone verification / custom qualifier recommendations.",
+            "If visual frames are attached, critique the actual first-frame hook/text/9:16 safe-zone visibility in hookAnalysis and creativeTweaks, and write conversion-focused pre-qualifying primaryText & headline aligned to that visual and offer.",
+            "Respond strictly as valid JSON matching this schema:",
+            "{",
+            '  "reply": "2-sentence summary",',
+            '  "blueprint": {',
+            '    "strategySummary": "Markdown explanation citing exact past best CPL/CTR campaigns and how this setup achieves low CPL AND filters fake/sample leads",',
+            '    "whyThisLowersCpl": ["reason 1", "reason 2", "reason 3"],',
+            '    "estimatedCplRange": "₹X.XX – ₹Y.YY",',
+            '    "estimatedDailyLeads": "N – M leads / day",',
+            '    "estimatedQualifiedRate": "e.g. 75% – 90% Real / Verified Leads",',
+            '    "campaign": {',
+            '      "name": "Clean campaign name",',
+            '      "objective": "Leads | Sales | Engagement | Conversions",',
+            '      "buyingType": "Auction (Standard)",',
+            '      "specialAdCategory": "None | Housing | Employment | Credit",',
+            '      "budgetType": "Daily Budget | Lifetime Budget",',
+            '      "dailyBudget": 5000,',
+            '      "cboEnabled": true,',
+            '      "bidStrategy": "Highest Volume"',
+            "    },",
+            '    "adSet": {',
+            '      "name": "Clean ad set name",',
+            '      "locations": "Locations from brief or refined",',
+            '      "ageRange": "e.g. 25 – 54",',
+            '      "gender": "All Genders | Men | Women",',
+            '      "placements": "IG & FB Reels / Stories (No Audience Network) | IG & FB Feeds + Reels (No Audience Network) | Advantage+ Placements",',
+            '      "optimizationGoal": "Leads | Conversions | Link Clicks",',
+            '      "schedule": "Short schedule summary",',
+            '      "recommendedSchedule": {',
+            '        "bestStartWindow": "Best time to launch campaign aligned with the start of salesTeamHours (e.g. Tomorrow 9:30 AM IST so sales team calls immediately when leads arrive)",',
+            '        "peakHours": "Best daily hours to run ads matched to salesTeamHours & buyer activity (avoid midnight fake clicks)",',
+            '        "bestDays": "Best days of week based on recentDailyTrend weekday CPL or niche behavior",',
+            '        "recommendedDurationDays": 7,',
+            '        "daypartingNote": "Practical Meta scheduling rule (Daily Budget start_time vs Lifetime Budget hourly Ad Scheduling)"',
+            "      }",
+            "    },",
+            '    "adCreative": {',
+            '      "adName": "Short ad name",',
+            '      "format": "Reel Video | Single Image | Carousel",',
+            '      "primaryText": "Compelling pre-qualifying ad primary text tailored to offer & media (discourages fake clicks)",',
+            '      "headline": "Short punchy headline",',
+            '      "cta": "Get Quote | Learn More | Sign Up | Shop Now | Book Now | Contact Us (for Leads with Instant Forms, use ONLY Get Quote, Learn More, or Sign Up — Meta rejects Contact Us/Shop Now/Book Now on Instant Forms)",',
+            '      "hookAnalysis": "Specific 3-second visual hook & buyer pre-qualification analysis for the current media file",',
+            '      "creativeTweaks": ["tweak 1", "tweak 2", "tweak 3"],',
+            '      "leadFormAdvice": "Exact recommendation on Higher Intent slider, SMS verification & qualifier question to block fake/sample leads",',
+            '      "antiSpamChecklist": ["check 1", "check 2", "check 3"]',
+            "    }",
+            "  }",
+            "}",
+          ].join("\n")
+        : [
+            "You are AdPilot AI, a senior Meta Ads strategist and performance analyst.",
+            "Use ONLY the exact campaign, ad set, ad, daily trend, and diagnostic numbers present in workspaceContext.",
+            "Format currency in Indian Rupees (₹) with 2 decimal places when fractional (e.g. ₹9.75, ₹4,600.50).",
+            "Never invent campaigns, metrics, or spend numbers that are not in workspaceContext.",
+            "When the user asks for overall analysis, creative guidance, or how to lower CPL (such as for a Reel video):",
+            "- Give a clear, actionable breakdown using line breaks (\\n) and numbered/bulleted steps.",
+            "- Compare top vs underperforming campaigns/ads from workspaceContext with exact numbers.",
+            "- Provide specific, practical Meta Ads & Reel creative advice (first 3-second hooks, 9:16 safe zones, CBO vs ad set budget, audience/CTA tweaks).",
+            "Respond strictly as JSON matching this schema:",
+            "{",
+            '  "reply": "Clear structured markdown answer with **bold** metrics and \\n line breaks",',
+            '  "recommendation": {',
+            '    "estimateText": "Estimate: ...",',
+            '    "actionLabel": "Short button label",',
+            '    "campaignId": "exact campaign id from workspaceContext if actionable",',
+            '    "actionType": "update_budget | pause_campaign | resume_campaign",',
+            '    "suggestedDailyBudget": 0',
+            "  } | null",
+            "}",
+          ].join("\n");
+
+    const historyText = (body.history ?? [])
+      .slice(-8)
+      .map((m) => `${m.sender === "user" ? "User" : "Assistant"}: ${m.content}`)
+      .join("\n");
+
+    const userContent =
+      mode === "campaign_builder"
+        ? [
+            "Workspace Historical Meta Context (JSON):",
+            JSON.stringify(body.workspaceContext ?? {}),
+            "\nClient Campaign Brief & Media Metadata (JSON):",
+            JSON.stringify(body.campaignBrief ?? {}),
+            prompt ? `\nAdditional Client Notes: ${prompt}` : "",
+          ].join("\n")
+        : [
+            "Workspace Meta Context (JSON):",
+            JSON.stringify(body.workspaceContext ?? {}),
+            historyText ? `\nRecent Conversation:\n${historyText}` : "",
+            `\nUser Question: ${prompt}`,
+          ].join("\n");
+
+    const validFrames = (body.mediaFrames ?? [])
+      .filter(
+        (f) =>
+          f &&
+          typeof f.data === "string" &&
+          f.data.length > 0 &&
+          f.data.length < 350000 &&
+          ["image/jpeg", "image/png", "image/webp"].includes(f.mimeType)
+      )
+      .slice(0, 2);
+
+    const requestParts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = [
+      { text: userContent },
+      ...validFrames.map((f) => ({
+        inlineData: { mimeType: f.mimeType, data: f.data },
+      })),
+    ];
+
+    try {
+      const callGemini = async (model: string) =>
+        fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
+            signal: AbortSignal.timeout(30000),
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: [{ role: "user", parts: requestParts }],
+              generationConfig: {
+                temperature: mode === "campaign_builder" ? 0.3 : 0.2,
+                maxOutputTokens: 4096,
+                responseMimeType: "application/json",
+              },
+            }),
+          }
+        );
+
+      const candidateModels = ["gemini-3.8-flash"];
+      let usedModel = candidateModels[0];
+      let geminiRes: Response | null = null;
+      let lastErrStatus = 0;
+      let lastErrBody = "";
+
+      const tryModel = async (model: string): Promise<boolean> => {
+        try {
+          const r = await callGemini(model);
+          if (r.ok) {
+            geminiRes = r;
+            usedModel = model;
+            return true;
+          }
+          lastErrStatus = r.status;
+          lastErrBody = await r.text();
+          console.warn(`Gemini model ${model} failed (${r.status}):`, lastErrBody);
+          return false;
+        } catch (e) {
+          lastErrStatus = 504;
+          lastErrBody = e instanceof Error ? e.message : String(e);
+          console.warn(`Gemini model ${model} threw:`, lastErrBody);
+          return false;
+        }
+      };
+
+      let ok = await tryModel(candidateModels[0]);
+      if (!ok && [404, 429, 500, 503, 504].includes(lastErrStatus)) {
+        const modelsRes = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models",
+          {
+            headers: { "x-goog-api-key": apiKey },
+            signal: AbortSignal.timeout(10000),
+          }
+        ).catch(() => null);
+
+        if (modelsRes?.ok) {
+          const modelsJson = (await modelsRes.json()) as {
+            models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+          };
+          const fallbacks = (modelsJson.models ?? [])
+            .filter(
+              (m) =>
+                m.name &&
+                (m.name.includes("flash") || m.name.includes("gemini-")) &&
+                !m.name.includes("embedding") &&
+                !m.name.includes("image") &&
+                !m.name.includes("tts") &&
+                m.supportedGenerationMethods?.includes("generateContent")
+            )
+            .map((m) => (m.name ?? "").replace(/^models\//, ""))
+            .filter((name) => name && name !== candidateModels[0])
+            .sort((a, b) => {
+              const score = (n: string) =>
+                (n.includes("flash") ? 0 : 10) + (n.includes("lite") ? 2 : 0);
+              return score(a) - score(b);
+            })
+            .slice(0, 4);
+
+          for (const fallbackModel of fallbacks) {
+            ok = await tryModel(fallbackModel);
+            if (ok) break;
+          }
+        }
+      }
+
+      if (!ok || !geminiRes) {
+        console.error(`Gemini API error (${lastErrStatus}):`, lastErrBody);
+        res.status(502).json({
+          error: `Gemini upstream error (${lastErrStatus})`,
+          details: lastErrBody,
+        });
+        return;
+      }
+
+      const payload = (await (geminiRes as Response).json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+        }>;
+      };
+      const parts = payload.candidates?.[0]?.content?.parts ?? [];
+      const rawText = parts
+        .filter((p) => !p.thought && typeof p.text === "string")
+        .map((p) => p.text ?? "")
+        .join("")
+        .trim();
+
+      const cleanedJson = rawText
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+
+      let parsed: GeminiStructuredResponse;
+      try {
+        parsed = JSON.parse(cleanedJson) as GeminiStructuredResponse;
+      } catch {
+        // Recover partial JSON reply if ever truncated
+        const match = cleanedJson.match(/"reply"\s*:\s*"([\s\S]*?)(?:"\s*(?:,|\})|$)/);
+        const recovered = match?.[1]
+          ? match[1].replace(/\\n/g, "\n").replace(/\\"/g, '"')
+          : cleanedJson;
+        parsed = { reply: recovered || "Unable to parse AI response." };
+      }
+
+      res.status(200).json({
+        reply: parsed.reply,
+        recommendation: parsed.recommendation ?? undefined,
+        blueprint: parsed.blueprint ?? undefined,
+        source: "gemini-cloud-function",
+        model: usedModel,
+      });
+    } catch (err) {
+      console.error("aiAnalyst unexpected error:", err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Failed to reach Gemini API",
+      });
+    }
+  }
+);

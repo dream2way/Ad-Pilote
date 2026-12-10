@@ -1,10 +1,15 @@
+import { formatShortDate, resolveDateWindow } from "@/lib/date-range";
+import { calculateCpl, roundCurrency } from "@/lib/format";
 import type {
   AdCreative,
   AdSet,
+  AiCampaignBlueprint,
   Campaign,
   CampaignObjective,
   CampaignStatus,
   ConnectedAsset,
+  DailyMetricPoint,
+  DateRangeSelection,
   Lead,
   MediaAsset,
 } from "@/lib/types";
@@ -60,6 +65,30 @@ export interface DiscoveredMetaAccount {
   spend30d: number;
   monthlySpendCap: number;
   accountStatusLabel: string;
+  adsFund?: number;
+  balance?: number;
+  isPrepayAccount?: boolean;
+  fundingSourceDisplay?: string;
+  accountStatusCode?: number;
+}
+
+export interface PeriodSummaryMetrics {
+  spend: number;
+  leads: number;
+  cpl: number;
+  impressions: number;
+  reach: number;
+  clicks: number;
+  roas: number;
+}
+
+export interface MetaAccountFundsInfo {
+  adsFund?: number;
+  balance: number;
+  isPrepayAccount: boolean;
+  fundingSourceDisplay?: string;
+  accountStatusCode?: number;
+  monthlySpendCap?: number;
 }
 
 export interface FullMetaSyncResult {
@@ -68,10 +97,26 @@ export interface FullMetaSyncResult {
   ads: AdCreative[];
   mediaAssets: MediaAsset[];
   leads: Lead[];
+  dailyTrend: DailyMetricPoint[];
+  prevPeriodSummary?: PeriodSummaryMetrics | null;
+  accountFunds?: MetaAccountFundsInfo | null;
+}
+
+export interface MetaTokenInfo {
+  isValid: boolean;
+  type: "system_user" | "user" | "unknown";
+  expiresAt: number | null; // Unix timestamp in seconds; 0 or null when never expires
+  neverExpires: boolean;
+  scopes?: string[];
 }
 
 export function getEnvMetaAppId(): string {
   return process.env.NEXT_PUBLIC_META_APP_ID?.trim() ?? "";
+}
+
+export function getMetaBillingUrl(adAccountId: string): string {
+  const numericId = adAccountId.trim().replace(/^act_/i, "");
+  return `https://adsmanager.facebook.com/ads/manager/account_settings/account_billing/?act=${encodeURIComponent(numericId)}`;
 }
 
 function getTokenStorageKey(uid?: string | null): string {
@@ -84,8 +129,14 @@ function getPagesStorageKey(uid?: string | null): string {
 
 export function saveMetaSessionToken(token: string, uid?: string | null): void {
   if (typeof window === "undefined") return;
+  const key = getTokenStorageKey(uid);
   try {
-    window.sessionStorage.setItem(getTokenStorageKey(uid), token);
+    window.localStorage.setItem(key, token);
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    window.sessionStorage.setItem(key, token);
   } catch {
     // Ignore storage errors
   }
@@ -93,8 +144,15 @@ export function saveMetaSessionToken(token: string, uid?: string | null): void {
 
 export function getMetaSessionToken(uid?: string | null): string | null {
   if (typeof window === "undefined") return null;
+  const key = getTokenStorageKey(uid);
   try {
-    return window.sessionStorage.getItem(getTokenStorageKey(uid));
+    const local = window.localStorage.getItem(key);
+    if (local) return local;
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    return window.sessionStorage.getItem(key);
   } catch {
     return null;
   }
@@ -102,8 +160,15 @@ export function getMetaSessionToken(uid?: string | null): string | null {
 
 export function saveMetaSessionPages(pages: DiscoveredMetaPage[], uid?: string | null): void {
   if (typeof window === "undefined") return;
+  const key = getPagesStorageKey(uid);
+  const serialized = JSON.stringify(pages);
   try {
-    window.sessionStorage.setItem(getPagesStorageKey(uid), JSON.stringify(pages));
+    window.localStorage.setItem(key, serialized);
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    window.sessionStorage.setItem(key, serialized);
   } catch {
     // Ignore storage errors
   }
@@ -111,8 +176,15 @@ export function saveMetaSessionPages(pages: DiscoveredMetaPage[], uid?: string |
 
 export function getMetaSessionPages(uid?: string | null): DiscoveredMetaPage[] {
   if (typeof window === "undefined") return [];
+  const key = getPagesStorageKey(uid);
   try {
-    const raw = window.sessionStorage.getItem(getPagesStorageKey(uid));
+    const localRaw = window.localStorage.getItem(key);
+    if (localRaw) return JSON.parse(localRaw) as DiscoveredMetaPage[];
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    const raw = window.sessionStorage.getItem(key);
     return raw ? (JSON.parse(raw) as DiscoveredMetaPage[]) : [];
   } catch {
     return [];
@@ -121,11 +193,57 @@ export function getMetaSessionPages(uid?: string | null): DiscoveredMetaPage[] {
 
 export function clearMetaSessionToken(uid?: string | null): void {
   if (typeof window === "undefined") return;
+  const tokenKey = getTokenStorageKey(uid);
+  const pagesKey = getPagesStorageKey(uid);
   try {
-    window.sessionStorage.removeItem(getTokenStorageKey(uid));
-    window.sessionStorage.removeItem(getPagesStorageKey(uid));
+    window.localStorage.removeItem(tokenKey);
+    window.localStorage.removeItem(pagesKey);
   } catch {
     // Ignore storage errors
+  }
+  try {
+    window.sessionStorage.removeItem(tokenKey);
+    window.sessionStorage.removeItem(pagesKey);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function isMetaAuthError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  return /session has expired|error validating access token|invalid oauth|access token.*expired|token.*expired|oauthexception|\(#190\)/i.test(
+    message
+  );
+}
+
+export async function inspectMetaToken(accessToken: string): Promise<MetaTokenInfo | null> {
+  try {
+    const res = await graphGet<{
+      data?: {
+        is_valid?: boolean;
+        type?: string;
+        expires_at?: number;
+        scopes?: string[];
+      };
+    }>(`debug_token?input_token=${encodeURIComponent(accessToken)}`, accessToken);
+
+    const data = res.data;
+    if (!data) return null;
+
+    const rawType = (data.type ?? "").toUpperCase();
+    const type: MetaTokenInfo["type"] =
+      rawType === "SYSTEM_USER" ? "system_user" : rawType === "USER" ? "user" : "unknown";
+    const expiresAt = typeof data.expires_at === "number" ? data.expires_at : null;
+
+    return {
+      isValid: data.is_valid !== false,
+      type,
+      expiresAt,
+      neverExpires: expiresAt === 0 || type === "system_user",
+      scopes: data.scopes,
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -231,7 +349,30 @@ function formatMetaCurrency(code?: string): string {
 }
 
 interface GraphErrorPayload {
-  error?: { message?: string };
+  error?: {
+    message?: string;
+    error_user_title?: string;
+    error_user_msg?: string;
+    error_subcode?: number;
+  };
+}
+
+function formatGraphError(
+  payload: GraphErrorPayload,
+  status: number,
+  fallbackPrefix: string
+): string {
+  const err = payload.error;
+  if (!err) return `${fallbackPrefix} (${status})`;
+  const detail = [err.error_user_title, err.error_user_msg]
+    .filter(Boolean)
+    .join(": ");
+  if (detail) {
+    return err.message ? `${err.message} — ${detail}` : detail;
+  }
+  return err.message
+    ? `${err.message}${err.error_subcode ? ` (subcode ${err.error_subcode})` : ""}`
+    : `${fallbackPrefix} (${status})`;
 }
 
 async function graphGet<T>(path: string, accessToken: string): Promise<T> {
@@ -240,16 +381,16 @@ async function graphGet<T>(path: string, accessToken: string): Promise<T> {
   const res = await fetch(url);
   const json = (await res.json()) as T & GraphErrorPayload;
   if (!res.ok || json.error) {
-    throw new Error(json.error?.message || `Meta Graph API error (${res.status})`);
+    throw new Error(formatGraphError(json, res.status, "Meta Graph API error"));
   }
   return json;
 }
 
-async function graphPost(
+async function graphPost<T = { id?: string; success?: boolean }>(
   objectId: string,
   params: Record<string, string>,
   accessToken: string
-): Promise<void> {
+): Promise<T> {
   const body = new URLSearchParams({
     ...params,
     access_token: accessToken,
@@ -258,10 +399,11 @@ async function graphPost(
     method: "POST",
     body,
   });
-  const json = (await res.json()) as { success?: boolean } & GraphErrorPayload;
+  const json = (await res.json()) as T & GraphErrorPayload;
   if (!res.ok || json.error) {
-    throw new Error(json.error?.message || `Meta Graph API update error (${res.status})`);
+    throw new Error(formatGraphError(json, res.status, "Meta Graph API update error"));
   }
+  return json;
 }
 
 export async function updateMetaObjectOnGraph(
@@ -287,10 +429,54 @@ interface RawAdAccount {
   currency?: string;
   timezone_name?: string;
   account_status?: number;
+  disable_reason?: number;
   spend_cap?: string;
+  balance?: string;
+  is_prepay_account?: boolean;
+  funding_source_details?: {
+    id?: string;
+    display_string?: string;
+    type?: number;
+  };
   business?: { id?: string; name?: string };
   insights?: {
     data?: Array<{ spend?: string }>;
+  };
+}
+
+function parseFundingDisplayAmount(display?: string): number | undefined {
+  if (!display) return undefined;
+  // Match amounts in strings like "Available balance (₹1,250.50)" or "Prepaid ₹500.00"
+  const match = display.match(/(?:₹|INR|\$|USD|€|EUR|£|GBP|AED)\s*([0-9][0-9,]*(?:\.[0-9]+)?)/i);
+  if (!match?.[1]) return undefined;
+  const num = Number(match[1].replace(/,/g, ""));
+  return Number.isFinite(num) ? roundCurrency(num) : undefined;
+}
+
+function extractAccountFunds(raw: RawAdAccount): MetaAccountFundsInfo {
+  const balanceMinor = Number(raw.balance ?? 0);
+  const balance = Number.isFinite(balanceMinor) ? roundCurrency(balanceMinor / 100) : 0;
+  const isPrepayAccount = Boolean(raw.is_prepay_account);
+  const fundingSourceDisplay = raw.funding_source_details?.display_string?.trim() || undefined;
+  const parsedFund = parseFundingDisplayAmount(fundingSourceDisplay);
+  const adsFund =
+    parsedFund !== undefined
+      ? parsedFund
+      : isPrepayAccount && balance < 0
+        ? roundCurrency(Math.abs(balance))
+        : undefined;
+  const spendCapMinor = Number(raw.spend_cap ?? 0);
+
+  return {
+    adsFund,
+    balance,
+    isPrepayAccount,
+    fundingSourceDisplay,
+    accountStatusCode: raw.account_status,
+    monthlySpendCap:
+      Number.isFinite(spendCapMinor) && spendCapMinor > 0
+        ? roundCurrency(spendCapMinor / 100)
+        : undefined,
   };
 }
 
@@ -306,21 +492,39 @@ interface RawPage {
 
 function mapRawAdAccount(raw: RawAdAccount): DiscoveredMetaAccount {
   const spendCapMinor = Number(raw.spend_cap ?? 0);
-  const spend30d = Math.round(Number(raw.insights?.data?.[0]?.spend ?? 0));
+  const spend30d = roundCurrency(Number(raw.insights?.data?.[0]?.spend ?? 0));
   const statusLabel = raw.account_status === 1 ? "Active" : "Attention Required";
+  const funds = extractAccountFunds(raw);
   return {
     id: raw.id.startsWith("act_") ? raw.id : `act_${raw.account_id ?? raw.id}`,
     name: raw.name?.trim() || `Ad Account ${raw.account_id ?? raw.id}`,
     businessPortfolio: raw.business?.name?.trim() || "Meta Ads Portfolio",
     currency: formatMetaCurrency(raw.currency),
     timezone: raw.timezone_name || "UTC",
-    spend30d: Number.isFinite(spend30d) ? spend30d : 0,
+    spend30d,
     monthlySpendCap:
       Number.isFinite(spendCapMinor) && spendCapMinor > 0
-        ? Math.round(spendCapMinor / 100)
+        ? roundCurrency(spendCapMinor / 100)
         : 250000,
     accountStatusLabel: statusLabel,
+    adsFund: funds.adsFund,
+    balance: funds.balance,
+    isPrepayAccount: funds.isPrepayAccount,
+    fundingSourceDisplay: funds.fundingSourceDisplay,
+    accountStatusCode: funds.accountStatusCode,
   };
+}
+
+export async function fetchMetaAccountFunds(
+  adAccountId: string,
+  accessToken: string
+): Promise<MetaAccountFundsInfo> {
+  const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const raw = await graphGet<RawAdAccount>(
+    `${cleanAccountId}?fields=id,account_id,account_status,disable_reason,spend_cap,balance,is_prepay_account,funding_source_details`,
+    accessToken
+  );
+  return extractAccountFunds(raw);
 }
 
 export async function fetchMetaDiscovery(accessToken: string): Promise<{
@@ -329,7 +533,7 @@ export async function fetchMetaDiscovery(accessToken: string): Promise<{
 }> {
   const [accountsRes, pagesRes] = await Promise.all([
     graphGet<{ data?: RawAdAccount[] }>(
-      "me/adaccounts?fields=id,account_id,name,currency,timezone_name,account_status,spend_cap,insights.date_preset(last_30d){spend}&limit=50",
+      "me/adaccounts?fields=id,account_id,name,currency,timezone_name,account_status,disable_reason,spend_cap,balance,is_prepay_account,funding_source_details,insights.date_preset(last_30d){spend}&limit=50",
       accessToken
     ),
     graphGet<{ data?: RawPage[] }>(
@@ -364,7 +568,7 @@ export async function fetchMetaAccountById(
   const cleanId = `act_${cleaned}`;
   const [rawAccount, pagesRes] = await Promise.all([
     graphGet<RawAdAccount>(
-      `${cleanId}?fields=id,account_id,name,currency,timezone_name,account_status,spend_cap,insights.date_preset(last_30d){spend}`,
+      `${cleanId}?fields=id,account_id,name,currency,timezone_name,account_status,disable_reason,spend_cap,balance,is_prepay_account,funding_source_details,insights.date_preset(last_30d){spend}`,
       accessToken
     ),
     graphGet<{ data?: RawPage[] }>(
@@ -497,50 +701,72 @@ interface RawCampaign {
   insights?: { data?: RawInsight[] };
 }
 
+function buildInsightsQualifier(dateRange?: DateRangeSelection): string {
+  if (!dateRange || dateRange.preset !== "custom") {
+    return `insights.date_preset(${dateRange?.preset ?? "last_30d"})`;
+  }
+  const { since, until } = resolveDateWindow(dateRange);
+  return `insights.time_range({'since':'${since}','until':'${until}'})`;
+}
+
+function buildInsightsQueryParam(dateRange?: DateRangeSelection): string {
+  if (!dateRange || dateRange.preset !== "custom") {
+    return `date_preset=${encodeURIComponent(dateRange?.preset ?? "last_30d")}`;
+  }
+  const { since, until } = resolveDateWindow(dateRange);
+  return `time_range=${encodeURIComponent(JSON.stringify({ since, until }))}`;
+}
+
+function computeRoas(spent: number, actionValues?: RawInsight["action_values"]): number {
+  if (spent <= 0 || !actionValues?.length) return 0;
+  const purchaseVal = Number(
+    actionValues.find(
+      (v) =>
+        v.action_type === "purchase" ||
+        v.action_type === "offsite_conversion.fb_pixel_purchase"
+    )?.value ?? 0
+  );
+  return purchaseVal > 0 ? Math.round((purchaseVal / spent) * 10) / 10 : 0;
+}
+
 export async function fetchMetaCampaigns(
   adAccountId: string,
   clientId: string,
   clientName: string,
-  accessToken: string
+  accessToken: string,
+  dateRange?: DateRangeSelection
 ): Promise<Campaign[]> {
   const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const insightsField = buildInsightsQualifier(dateRange);
   const res = await graphGet<{ data?: RawCampaign[] }>(
-    `${cleanAccountId}/campaigns?fields=id,name,objective,buying_type,status,effective_status,daily_budget,lifetime_budget,bid_strategy,special_ad_categories,insights.date_preset(last_30d){spend,impressions,reach,clicks,ctr,cpm,cpc,frequency,actions,action_values}&limit=50`,
+    `${cleanAccountId}/campaigns?fields=id,name,objective,buying_type,status,effective_status,daily_budget,lifetime_budget,bid_strategy,special_ad_categories,${insightsField}{spend,impressions,reach,clicks,ctr,cpm,cpc,frequency,actions,action_values}&limit=50`,
     accessToken
   );
 
   return (res.data ?? []).map((raw) => {
     const objective = mapMetaObjective(raw.objective);
     const insight = raw.insights?.data?.[0];
-    const spent = Math.round(Number(insight?.spend ?? 0)) || 0;
+    const spent = roundCurrency(Number(insight?.spend ?? 0));
     const impressions = Math.round(Number(insight?.impressions ?? 0)) || 0;
     const reach = Math.round(Number(insight?.reach ?? 0)) || 0;
     const clicks = Math.round(Number(insight?.clicks ?? 0)) || 0;
-    const ctr = Math.round((Number(insight?.ctr ?? 0) || 0) * 100) / 100;
-    const cpm = Math.round(Number(insight?.cpm ?? 0)) || 0;
-    const cpc = Math.round((Number(insight?.cpc ?? 0) || 0) * 100) / 100;
+    const ctr = roundCurrency(Number(insight?.ctr ?? 0));
+    const cpm = roundCurrency(Number(insight?.cpm ?? 0));
+    const cpc = roundCurrency(Number(insight?.cpc ?? 0));
     const frequency = Math.round((Number(insight?.frequency ?? 0) || 0) * 10) / 10;
 
     const { leads, purchases } = extractLeadAndPurchaseCounts(insight?.actions);
     const results = objective === "Sales" ? purchases : leads || purchases;
-    const cpl = results > 0 ? Math.round(spent / results) : 0;
-
-    const purchaseVal = Number(
-      insight?.action_values?.find(
-        (v) =>
-          v.action_type === "purchase" ||
-          v.action_type === "offsite_conversion.fb_pixel_purchase"
-      )?.value ?? 0
-    );
-    const roas = spent > 0 && purchaseVal > 0 ? Math.round((purchaseVal / spent) * 10) / 10 : 0;
+    const cpl = calculateCpl(spent, results);
+    const roas = computeRoas(spent, insight?.action_values);
 
     const dailyBudgetMinor = Number(raw.daily_budget ?? 0);
     const lifetimeBudgetMinor = Number(raw.lifetime_budget ?? 0);
     const dailyBudget =
       dailyBudgetMinor > 0
-        ? Math.round(dailyBudgetMinor / 100)
+        ? roundCurrency(dailyBudgetMinor / 100)
         : lifetimeBudgetMinor > 0
-          ? Math.round(lifetimeBudgetMinor / 100)
+          ? roundCurrency(lifetimeBudgetMinor / 100)
           : 0;
 
     return {
@@ -599,24 +825,26 @@ export async function fetchMetaAdSets(
   adAccountId: string,
   clientId: string,
   clientName: string,
-  accessToken: string
+  accessToken: string,
+  dateRange?: DateRangeSelection
 ): Promise<AdSet[]> {
   const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const insightsField = buildInsightsQualifier(dateRange);
   const res = await graphGet<{ data?: RawAdSet[] }>(
-    `${cleanAccountId}/adsets?fields=id,name,campaign_id,campaign{id,name},status,effective_status,daily_budget,optimization_goal,targeting,insights.date_preset(last_30d){spend,reach,impressions,clicks,ctr,actions}&limit=100`,
+    `${cleanAccountId}/adsets?fields=id,name,campaign_id,campaign{id,name},status,effective_status,daily_budget,optimization_goal,targeting,${insightsField}{spend,reach,impressions,clicks,ctr,actions}&limit=100`,
     accessToken
   );
 
   return (res.data ?? []).map((raw) => {
     const insight = raw.insights?.data?.[0];
-    const spent = Math.round(Number(insight?.spend ?? 0)) || 0;
+    const spent = roundCurrency(Number(insight?.spend ?? 0));
     const reach = Math.round(Number(insight?.reach ?? 0)) || 0;
     const impressions = Math.round(Number(insight?.impressions ?? 0)) || 0;
     const clicks = Math.round(Number(insight?.clicks ?? 0)) || 0;
-    const ctr = Math.round((Number(insight?.ctr ?? 0) || 0) * 100) / 100;
+    const ctr = roundCurrency(Number(insight?.ctr ?? 0));
     const { leads, purchases } = extractLeadAndPurchaseCounts(insight?.actions);
     const results = leads || purchases;
-    const cpl = results > 0 ? Math.round(spent / results) : 0;
+    const cpl = calculateCpl(spent, results);
 
     const countries = raw.targeting?.geo_locations?.countries?.join(", ") || "All Locations";
     const ageRange = `${raw.targeting?.age_min ?? 18}–${raw.targeting?.age_max ?? 65}+`;
@@ -640,7 +868,7 @@ export async function fetchMetaAdSets(
       optimizationGoal: raw.optimization_goal || "OFFSITE_CONVERSIONS",
       schedule: "Continuous",
       status: mapMetaStatus(raw.effective_status, raw.status) === "Active" ? "Active" : "Paused",
-      dailyBudget: Math.round((Number(raw.daily_budget ?? 0) || 0) / 100),
+      dailyBudget: roundCurrency((Number(raw.daily_budget ?? 0) || 0) / 100),
       spent,
       reach,
       impressions,
@@ -690,11 +918,13 @@ export async function fetchMetaAds(
   clientId: string,
   clientName: string,
   pages: DiscoveredMetaPage[],
-  accessToken: string
+  accessToken: string,
+  dateRange?: DateRangeSelection
 ): Promise<AdCreative[]> {
   const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const insightsField = buildInsightsQualifier(dateRange);
   const res = await graphGet<{ data?: RawAd[] }>(
-    `${cleanAccountId}/ads?fields=id,name,adset_id,adset{id,name},campaign_id,campaign{id,name},status,effective_status,creative{id,title,body,call_to_action_type,video_id,object_story_spec},insights.date_preset(last_30d){spend,impressions,clicks,ctr,actions}&limit=100`,
+    `${cleanAccountId}/ads?fields=id,name,adset_id,adset{id,name},campaign_id,campaign{id,name},status,effective_status,creative{id,title,body,call_to_action_type,video_id,object_story_spec},${insightsField}{spend,impressions,clicks,ctr,actions}&limit=100`,
     accessToken
   );
 
@@ -702,10 +932,10 @@ export async function fetchMetaAds(
 
   return (res.data ?? []).map((raw) => {
     const insight = raw.insights?.data?.[0];
-    const spent = Math.round(Number(insight?.spend ?? 0)) || 0;
+    const spent = roundCurrency(Number(insight?.spend ?? 0));
     const impressions = Math.round(Number(insight?.impressions ?? 0)) || 0;
     const clicks = Math.round(Number(insight?.clicks ?? 0)) || 0;
-    const ctr = Math.round((Number(insight?.ctr ?? 0) || 0) * 100) / 100;
+    const ctr = roundCurrency(Number(insight?.ctr ?? 0));
     const { leads, purchases } = extractLeadAndPurchaseCounts(insight?.actions);
 
     const story = raw.creative?.object_story_spec;
@@ -907,21 +1137,94 @@ export async function fetchMetaPageLeads(
   return leads;
 }
 
+interface RawDailyInsight extends RawInsight {
+  date_start?: string;
+}
+
+export async function fetchMetaDailyTrend(
+  adAccountId: string,
+  accessToken: string,
+  dateRange?: DateRangeSelection
+): Promise<DailyMetricPoint[]> {
+  const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const windowParam = buildInsightsQueryParam(dateRange);
+  const res = await graphGet<{ data?: RawDailyInsight[] }>(
+    `${cleanAccountId}/insights?level=account&time_increment=1&fields=date_start,spend,impressions,reach,clicks,actions,action_values&limit=120&${windowParam}`,
+    accessToken
+  );
+
+  return (res.data ?? [])
+    .filter((row) => Boolean(row.date_start))
+    .sort((a, b) => (a.date_start ?? "").localeCompare(b.date_start ?? ""))
+    .map((row) => {
+      const isoDate = row.date_start ?? "";
+      const spend = roundCurrency(Number(row.spend ?? 0));
+      const { leads, purchases } = extractLeadAndPurchaseCounts(row.actions);
+      const resultCount = leads || purchases;
+      return {
+        isoDate,
+        date: formatShortDate(isoDate),
+        spend,
+        leads: resultCount,
+        cpl: calculateCpl(spend, resultCount),
+        roas: computeRoas(spend, row.action_values),
+        reach: Math.round(Number(row.reach ?? 0)) || 0,
+        impressions: Math.round(Number(row.impressions ?? 0)) || 0,
+      };
+    });
+}
+
+export async function fetchMetaPreviousPeriodSummary(
+  adAccountId: string,
+  accessToken: string,
+  dateRange?: DateRangeSelection
+): Promise<PeriodSummaryMetrics | null> {
+  const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const { prevSince, prevUntil } = resolveDateWindow(dateRange ?? { preset: "last_30d" });
+  const timeRangeParam = encodeURIComponent(JSON.stringify({ since: prevSince, until: prevUntil }));
+  const res = await graphGet<{ data?: RawInsight[] }>(
+    `${cleanAccountId}/insights?level=account&fields=spend,impressions,reach,clicks,actions,action_values&time_range=${timeRangeParam}`,
+    accessToken
+  );
+
+  const row = res.data?.[0];
+  if (!row) {
+    return { spend: 0, leads: 0, cpl: 0, impressions: 0, reach: 0, clicks: 0, roas: 0 };
+  }
+  const spend = roundCurrency(Number(row.spend ?? 0));
+  const { leads, purchases } = extractLeadAndPurchaseCounts(row.actions);
+  const resultCount = leads || purchases;
+  return {
+    spend,
+    leads: resultCount,
+    cpl: calculateCpl(spend, resultCount),
+    impressions: Math.round(Number(row.impressions ?? 0)) || 0,
+    reach: Math.round(Number(row.reach ?? 0)) || 0,
+    clicks: Math.round(Number(row.clicks ?? 0)) || 0,
+    roas: computeRoas(spend, row.action_values),
+  };
+}
+
 export async function fetchAllMetaAccountData(
   adAccountId: string,
   clientId: string,
   clientName: string,
   pages: DiscoveredMetaPage[],
-  accessToken: string
+  accessToken: string,
+  dateRange?: DateRangeSelection
 ): Promise<FullMetaSyncResult> {
   // Let primary campaign fetch surface auth/token errors instead of reporting 0 results
-  const [campaigns, adSets, ads, mediaAssets, leads] = await Promise.all([
-    fetchMetaCampaigns(adAccountId, clientId, clientName, accessToken),
-    fetchMetaAdSets(adAccountId, clientId, clientName, accessToken).catch(() => []),
-    fetchMetaAds(adAccountId, clientId, clientName, pages, accessToken).catch(() => []),
-    fetchMetaMediaAssets(adAccountId, clientId, clientName, accessToken).catch(() => []),
-    fetchMetaPageLeads(pages, clientId, clientName).catch(() => []),
-  ]);
+  const [campaigns, adSets, ads, mediaAssets, leads, dailyTrend, prevPeriodSummary, accountFunds] =
+    await Promise.all([
+      fetchMetaCampaigns(adAccountId, clientId, clientName, accessToken, dateRange),
+      fetchMetaAdSets(adAccountId, clientId, clientName, accessToken, dateRange).catch(() => []),
+      fetchMetaAds(adAccountId, clientId, clientName, pages, accessToken, dateRange).catch(() => []),
+      fetchMetaMediaAssets(adAccountId, clientId, clientName, accessToken).catch(() => []),
+      fetchMetaPageLeads(pages, clientId, clientName).catch(() => []),
+      fetchMetaDailyTrend(adAccountId, accessToken, dateRange).catch(() => []),
+      fetchMetaPreviousPeriodSummary(adAccountId, accessToken, dateRange).catch(() => null),
+      fetchMetaAccountFunds(adAccountId, accessToken).catch(() => null),
+    ]);
 
   return {
     campaigns,
@@ -929,6 +1232,9 @@ export async function fetchAllMetaAccountData(
     ads,
     mediaAssets,
     leads,
+    dailyTrend,
+    prevPeriodSummary,
+    accountFunds,
   };
 }
 
@@ -955,4 +1261,495 @@ export function buildConnectedAssets(pages: DiscoveredMetaPage[]): ConnectedAsse
     }
   });
   return assets;
+}
+
+export interface DiscoveredMetaLeadForm {
+  id: string;
+  name: string;
+  status?: string;
+}
+
+export async function fetchMetaPageLeadForms(
+  pageId: string,
+  pageAccessToken: string
+): Promise<DiscoveredMetaLeadForm[]> {
+  const res = await graphGet<{ data?: Array<{ id: string; name?: string; status?: string }> }>(
+    `${pageId}/leadgen_forms?fields=id,name,status&limit=25`,
+    pageAccessToken
+  );
+  return (res.data ?? []).map((f) => ({
+    id: f.id,
+    name: f.name?.trim() || `Lead Form ${f.id}`,
+    status: f.status,
+  }));
+}
+
+export async function uploadMetaAdImage(
+  adAccountId: string,
+  file: Blob,
+  filename: string,
+  accessToken: string
+): Promise<{ hash: string; url?: string }> {
+  const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const form = new FormData();
+  form.append("access_token", accessToken);
+  form.append("filename", file, filename);
+
+  const res = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${cleanAccountId}/adimages`, {
+    method: "POST",
+    body: form,
+  });
+  const json = (await res.json()) as {
+    images?: Record<string, { hash?: string; url?: string }>;
+  } & GraphErrorPayload;
+  if (!res.ok || json.error) {
+    throw new Error(json.error?.message || `Meta Ad Image upload error (${res.status})`);
+  }
+  const firstEntry = Object.values(json.images ?? {})[0];
+  if (!firstEntry?.hash) {
+    throw new Error("Meta did not return an image hash after uploading.");
+  }
+  return { hash: firstEntry.hash, url: firstEntry.url };
+}
+
+export async function uploadMetaAdVideo(
+  adAccountId: string,
+  file: Blob,
+  title: string,
+  accessToken: string
+): Promise<{ videoId: string }> {
+  const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const form = new FormData();
+  form.append("access_token", accessToken);
+  form.append("title", title);
+  form.append("source", file, title);
+
+  const res = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${cleanAccountId}/advideos`, {
+    method: "POST",
+    body: form,
+  });
+  const json = (await res.json()) as { id?: string } & GraphErrorPayload;
+  if (!res.ok || json.error || !json.id) {
+    throw new Error(json.error?.message || `Meta Ad Video upload error (${res.status})`);
+  }
+  return { videoId: json.id };
+}
+
+function mapObjectiveToMetaApi(objective: CampaignObjective): string {
+  switch (objective) {
+    case "Leads":
+      return "OUTCOME_LEADS";
+    case "Sales":
+      return "OUTCOME_SALES";
+    case "Engagement":
+      return "OUTCOME_ENGAGEMENT";
+    case "Conversions":
+    default:
+      return "OUTCOME_SALES";
+  }
+}
+
+const LEAD_FORM_COMPATIBLE_META_CTAS = new Set([
+  "GET_QUOTE",
+  "LEARN_MORE",
+  "SIGN_UP",
+  "APPLY_NOW",
+  "DOWNLOAD",
+  "GET_OFFER",
+  "SUBSCRIBE",
+  "BOOK_TRAVEL",
+]);
+
+function mapCtaToMetaApi(cta: string): string {
+  switch (cta) {
+    case "Get Quote":
+      return "GET_QUOTE";
+    case "Sign Up":
+      return "SIGN_UP";
+    case "Shop Now":
+      return "SHOP_NOW";
+    case "Book Now":
+      return "BOOK_NOW";
+    case "Contact Us":
+      return "CONTACT_US";
+    case "Learn More":
+    default:
+      return "LEARN_MORE";
+  }
+}
+
+function resolveMetaCtaType(
+  cta: string,
+  hasLeadForm: boolean
+): { ctaType: string; adjustedFrom?: string } {
+  const raw = mapCtaToMetaApi(cta);
+  if (!hasLeadForm || LEAD_FORM_COMPATIBLE_META_CTAS.has(raw)) {
+    return { ctaType: raw };
+  }
+  const fallback = raw === "CONTACT_US" ? "GET_QUOTE" : "LEARN_MORE";
+  return { ctaType: fallback, adjustedFrom: cta };
+}
+
+function parseAgeBounds(ageRange: string): { age_min: number; age_max: number } {
+  const nums = ageRange.match(/\d+/g)?.map(Number) ?? [];
+  const ageMin = Math.max(18, Math.min(65, nums[0] || 21));
+  const ageMax = Math.max(ageMin, Math.min(65, nums[1] || 55));
+  return { age_min: ageMin, age_max: ageMax };
+}
+
+async function resolveMetaGeoLocations(
+  locationsText: string | undefined,
+  accessToken: string
+): Promise<Record<string, unknown>> {
+  const rawParts = (locationsText ?? "")
+    .split(/[,|]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (rawParts.length === 0 || (rawParts.length === 1 && /^india$/i.test(rawParts[0]))) {
+    return { countries: ["IN"] };
+  }
+
+  const regions: Array<{ key: string }> = [];
+  const cities: Array<{ key: string }> = [];
+  const countries: string[] = [];
+
+  for (const part of rawParts.slice(0, 5)) {
+    if (/^india$/i.test(part)) {
+      if (rawParts.length === 1) countries.push("IN");
+      continue;
+    }
+    const normalized = part.replace(/^tamilnadu$/i, "Tamil Nadu");
+    try {
+      const res = await graphGet<{
+        data?: Array<{
+          key?: string;
+          type?: string;
+          country_code?: string;
+        }>;
+      }>(
+        `search?type=adgeolocation&location_types=${encodeURIComponent(
+          JSON.stringify(["region", "city", "country"])
+        )}&q=${encodeURIComponent(normalized)}&limit=5`,
+        accessToken
+      );
+      const matches = res.data ?? [];
+      const preferred =
+        matches.find((m) => m.country_code === "IN" && (m.type === "region" || m.type === "city")) ||
+        matches.find((m) => m.country_code === "IN") ||
+        matches[0];
+      if (preferred?.key) {
+        if (preferred.type === "region") regions.push({ key: preferred.key });
+        else if (preferred.type === "city") cities.push({ key: preferred.key });
+        else if (preferred.type === "country") countries.push(preferred.key);
+      }
+    } catch {
+      // Ignore lookup failures and fall back below.
+    }
+  }
+
+  if (regions.length > 0 || cities.length > 0 || countries.length > 0) {
+    return {
+      ...(regions.length > 0 ? { regions } : {}),
+      ...(cities.length > 0 ? { cities } : {}),
+      ...(countries.length > 0 ? { countries } : {}),
+    };
+  }
+  return { countries: ["IN"] };
+}
+
+export interface PublishMetaCampaignResult {
+  campaignId: string;
+  adSetId?: string;
+  creativeId?: string;
+  adId?: string;
+  uploadedMediaId?: string;
+  warnings: string[];
+}
+
+export async function publishMetaCampaignBundle(params: {
+  adAccountId: string;
+  accessToken: string;
+  blueprint: AiCampaignBlueprint;
+  launchStatus: "PAUSED" | "ACTIVE";
+  pageId?: string;
+  instagramId?: string;
+  leadFormId?: string;
+  destinationUrl?: string;
+  libraryMediaId?: string;
+  uploadedFile?: File | null;
+  videoThumbnailBlob?: Blob | null;
+  startTimeIso?: string;
+  endTimeIso?: string;
+}): Promise<PublishMetaCampaignResult> {
+  const cleanAccountId = params.adAccountId.startsWith("act_")
+    ? params.adAccountId
+    : `act_${params.adAccountId}`;
+  const { blueprint, launchStatus, accessToken } = params;
+  const warnings: string[] = [];
+
+  const budgetMinor = String(Math.max(10000, Math.round(blueprint.campaign.dailyBudget * 100)));
+  const specialCategory =
+    blueprint.campaign.specialAdCategory &&
+    blueprint.campaign.specialAdCategory !== "None"
+      ? [blueprint.campaign.specialAdCategory.toUpperCase()]
+      : [];
+
+  const campaignParams: Record<string, string> = {
+    name: blueprint.campaign.name,
+    objective: mapObjectiveToMetaApi(blueprint.campaign.objective),
+    status: launchStatus,
+    special_ad_categories: JSON.stringify(specialCategory),
+    buying_type: "AUCTION",
+  };
+  if (blueprint.campaign.cboEnabled) {
+    if (blueprint.campaign.budgetType === "Lifetime Budget") {
+      campaignParams.lifetime_budget = budgetMinor;
+    } else {
+      campaignParams.daily_budget = budgetMinor;
+    }
+    campaignParams.bid_strategy = "LOWEST_COST_WITHOUT_CAP";
+  } else {
+    campaignParams.is_adset_budget_sharing_enabled = "false";
+  }
+
+  const campRes = await graphPost<{ id?: string }>(
+    `${cleanAccountId}/campaigns`,
+    campaignParams,
+    accessToken
+  );
+  if (!campRes.id) {
+    throw new Error("Meta Ads API did not return a campaign ID.");
+  }
+  const campaignId = campRes.id;
+
+  let adSetId: string | undefined;
+  let creativeId: string | undefined;
+  let adId: string | undefined;
+  let uploadedMediaId: string | undefined;
+
+  try {
+    const { age_min, age_max } = parseAgeBounds(blueprint.adSet.ageRange);
+    const geoLocations = await resolveMetaGeoLocations(
+      blueprint.adSet.locations,
+      accessToken
+    );
+    const targeting: Record<string, unknown> = {
+      geo_locations: geoLocations,
+      age_min,
+      age_max,
+      targeting_automation: { advantage_audience: 0 },
+    };
+    if (blueprint.adSet.gender === "Men") targeting.genders = [1];
+    if (blueprint.adSet.gender === "Women") targeting.genders = [2];
+    const placementLower = blueprint.adSet.placements.toLowerCase();
+    if (placementLower.includes("reels") && !placementLower.includes("feed")) {
+      targeting.publisher_platforms = ["facebook", "instagram"];
+      targeting.instagram_positions = ["reels", "story"];
+      targeting.facebook_positions = ["facebook_reels", "story"];
+    } else if (
+      placementLower.includes("no audience network") ||
+      placementLower.includes("feed") ||
+      placementLower.includes("ig") ||
+      placementLower.includes("facebook")
+    ) {
+      targeting.publisher_platforms = ["facebook", "instagram"];
+      targeting.instagram_positions = ["stream", "reels", "story"];
+      targeting.facebook_positions = ["feed", "facebook_reels", "story"];
+    }
+
+    const useLeadGenForm =
+      blueprint.campaign.objective === "Leads" && Boolean(params.pageId && params.leadFormId);
+
+    const adSetParams: Record<string, string> = {
+      name: blueprint.adSet.name,
+      campaign_id: campaignId,
+      status: launchStatus,
+      billing_event: "IMPRESSIONS",
+      optimization_goal: useLeadGenForm
+        ? "LEAD_GENERATION"
+        : blueprint.adSet.optimizationGoal === "Conversions"
+          ? "OFFSITE_CONVERSIONS"
+          : "LINK_CLICKS",
+      targeting: JSON.stringify(targeting),
+    };
+    if (useLeadGenForm) {
+      adSetParams.destination_type = "ON_AD";
+    }
+    if (params.startTimeIso) {
+      const parsedStart = new Date(params.startTimeIso);
+      if (!Number.isNaN(parsedStart.getTime()) && parsedStart.getTime() > Date.now() + 60_000) {
+        adSetParams.start_time = parsedStart.toISOString();
+      }
+    }
+    if (blueprint.campaign.budgetType === "Lifetime Budget") {
+      const durationDays =
+        blueprint.adSet.recommendedSchedule?.recommendedDurationDays ?? 7;
+      const baseMs = adSetParams.start_time
+        ? new Date(adSetParams.start_time).getTime()
+        : Date.now();
+      const parsedEnd = params.endTimeIso
+        ? new Date(params.endTimeIso)
+        : new Date(baseMs + durationDays * 24 * 60 * 60 * 1000);
+      if (!Number.isNaN(parsedEnd.getTime())) {
+        adSetParams.end_time = parsedEnd.toISOString();
+      }
+    }
+    if (!blueprint.campaign.cboEnabled) {
+      adSetParams.daily_budget = budgetMinor;
+      adSetParams.bid_strategy = "LOWEST_COST_WITHOUT_CAP";
+    }
+    if (params.pageId && useLeadGenForm) {
+      adSetParams.promoted_object = JSON.stringify({ page_id: params.pageId });
+    }
+
+    const adSetRes = await graphPost<{ id?: string }>(
+      `${cleanAccountId}/adsets`,
+      adSetParams,
+      accessToken
+    );
+    adSetId = adSetRes.id;
+  } catch (err) {
+    warnings.push(
+      `Campaign created (${campaignId}), but Ad Set step needs review: ${err instanceof Error ? err.message : String(err)}`
+    );
+    return { campaignId, warnings };
+  }
+
+  if (!adSetId) {
+    warnings.push(`Campaign created (${campaignId}), but Ad Set ID was not returned.`);
+    return { campaignId, warnings };
+  }
+
+  try {
+    let imageHash: string | undefined;
+    let videoId: string | undefined;
+    let videoThumbHash: string | undefined;
+
+    if (params.uploadedFile) {
+      if (params.uploadedFile.type.startsWith("video/")) {
+        const vid = await uploadMetaAdVideo(
+          cleanAccountId,
+          params.uploadedFile,
+          params.uploadedFile.name,
+          accessToken
+        );
+        videoId = vid.videoId;
+        uploadedMediaId = `vid_${vid.videoId}`;
+        if (params.videoThumbnailBlob) {
+          const thumb = await uploadMetaAdImage(
+            cleanAccountId,
+            params.videoThumbnailBlob,
+            `${params.uploadedFile.name}_thumb.jpg`,
+            accessToken
+          ).catch(() => null);
+          videoThumbHash = thumb?.hash;
+        }
+      } else if (params.uploadedFile.type.startsWith("image/")) {
+        const img = await uploadMetaAdImage(
+          cleanAccountId,
+          params.uploadedFile,
+          params.uploadedFile.name,
+          accessToken
+        );
+        imageHash = img.hash;
+        uploadedMediaId = `img_${img.hash}`;
+      }
+    } else if (params.libraryMediaId) {
+      if (params.libraryMediaId.startsWith("vid_")) {
+        videoId = params.libraryMediaId.slice(4);
+      } else if (params.libraryMediaId.startsWith("img_")) {
+        imageHash = params.libraryMediaId.slice(4);
+      }
+    }
+
+    if (!params.pageId || (!videoId && !imageHash)) {
+      warnings.push(
+        `Campaign (${campaignId}) and Ad Set (${adSetId}) created in Meta. Attach a connected Facebook Page and Meta media file in Ads Manager to publish the Ad creative.`
+      );
+      return { campaignId, adSetId, uploadedMediaId, warnings };
+    }
+
+    const { ctaType, adjustedFrom } = resolveMetaCtaType(
+      blueprint.adCreative.cta,
+      Boolean(params.leadFormId)
+    );
+    if (adjustedFrom) {
+      warnings.push(
+        `CTA "${adjustedFrom}" is not supported with Meta Instant Lead Forms, so the ad was created with "${ctaType === "GET_QUOTE" ? "Get Quote" : "Learn More"}".`
+      );
+    }
+    const fallbackUrl =
+      params.destinationUrl?.trim() || `https://www.facebook.com/${params.pageId}`;
+    const ctaValue = params.leadFormId
+      ? { lead_gen_form_id: params.leadFormId }
+      : { link: fallbackUrl };
+
+    const objectStorySpec: Record<string, unknown> = {
+      page_id: params.pageId,
+      ...(params.instagramId ? { instagram_user_id: params.instagramId } : {}),
+    };
+
+    if (videoId) {
+      if (!videoThumbHash) {
+        const thumbs = await graphGet<{ data?: Array<{ uri?: string }> }>(
+          `${videoId}/thumbnails?fields=uri,is_preferred&limit=1`,
+          accessToken
+        ).catch(() => ({ data: [] }));
+        const thumbUri = thumbs.data?.[0]?.uri;
+        objectStorySpec.video_data = {
+          video_id: videoId,
+          ...(thumbUri ? { image_url: thumbUri } : {}),
+          title: blueprint.adCreative.headline,
+          message: blueprint.adCreative.primaryText,
+          call_to_action: { type: ctaType, value: ctaValue },
+        };
+      } else {
+        objectStorySpec.video_data = {
+          video_id: videoId,
+          image_hash: videoThumbHash,
+          title: blueprint.adCreative.headline,
+          message: blueprint.adCreative.primaryText,
+          call_to_action: { type: ctaType, value: ctaValue },
+        };
+      }
+    } else if (imageHash) {
+      objectStorySpec.link_data = {
+        image_hash: imageHash,
+        link: fallbackUrl,
+        message: blueprint.adCreative.primaryText,
+        name: blueprint.adCreative.headline,
+        call_to_action: { type: ctaType, value: ctaValue },
+      };
+    }
+
+    const creativeRes = await graphPost<{ id?: string }>(
+      `${cleanAccountId}/adcreatives`,
+      {
+        name: `${blueprint.adCreative.adName} Creative`,
+        object_story_spec: JSON.stringify(objectStorySpec),
+      },
+      accessToken
+    );
+    creativeId = creativeRes.id;
+
+    if (creativeId) {
+      const adRes = await graphPost<{ id?: string }>(
+        `${cleanAccountId}/ads`,
+        {
+          name: blueprint.adCreative.adName,
+          adset_id: adSetId,
+          creative: JSON.stringify({ creative_id: creativeId }),
+          status: launchStatus,
+        },
+        accessToken
+      );
+      adId = adRes.id;
+    }
+  } catch (err) {
+    warnings.push(
+      `Campaign (${campaignId}) and Ad Set (${adSetId}) created in Meta, but Ad Creative/Ad needs review: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
+  return { campaignId, adSetId, creativeId, adId, uploadedMediaId, warnings };
 }

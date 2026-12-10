@@ -9,43 +9,23 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AIInsightsTabs } from "@/components/AIInsightsTabs";
+import { analyzeCampaignDiagnostics } from "@/lib/ai/engine";
+import { formatExactINR } from "@/lib/format";
 
 export default function AICampaignAnalysisPage() {
   const { filteredCampaigns, appliedDiagnosticIds, applyDiagnosticFix } = useAdPilot();
 
-  const diagnostics = useMemo(() => {
-    return filteredCampaigns.map((camp) => {
-      const fixed = appliedDiagnosticIds.includes(camp.id);
-      const highFreq = camp.frequency >= 3.0;
-      return {
-        id: camp.id,
-        campaign: camp.name,
-        client: camp.clientName,
-        score: fixed ? "85 / 100" : highFreq ? "64 / 100" : "90 / 100",
-        scoreTone: fixed || !highFreq ? ("green" as const) : ("amber" as const),
-        finding: fixed
-          ? "Optimization queued"
-          : highFreq
-            ? `Frequency ${camp.frequency.toFixed(1)} · CTR ${camp.ctr.toFixed(2)}%`
-            : `${camp.roas.toFixed(1)}x ROAS · ${camp.ctr.toFixed(2)}% CTR`,
-        impact: highFreq ? "-12% CPL (Est.)" : "Healthy",
-        actionType: highFreq ? ("fix" as const) : ("inspect" as const),
-        fixed,
-      };
-    });
-  }, [filteredCampaigns, appliedDiagnosticIds]);
-
-  const fatigueCount = diagnostics.filter((d) => d.actionType === "fix" && !d.fixed).length;
-  const avgScore =
-    diagnostics.length > 0
-      ? Math.round(
-          diagnostics.reduce((sum, d) => sum + parseInt(d.score, 10), 0) / diagnostics.length
-        )
-      : 0;
+  const summary = useMemo(
+    () => analyzeCampaignDiagnostics(filteredCampaigns, appliedDiagnosticIds),
+    [filteredCampaigns, appliedDiagnosticIds]
+  );
+  const diagnostics = summary.rows;
+  const fatigueCount = summary.fatigueCount;
+  const avgScore = summary.avgScore;
 
   return (
     <div className="space-y-5">
-      <PrototypeBanner />
+      <PrototypeBanner message="Live AI Campaign Diagnostics: Calculated directly from your synced Meta spend, CPL, CTR, and frequency metrics." />
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -78,7 +58,7 @@ export default function AICampaignAnalysisPage() {
         />
         <KpiCard
           label="Wasted Spend Detected"
-          value="₹0"
+          value={formatExactINR(summary.wastedSpend)}
           icon={<Coins className="h-4 w-4" />}
         />
         <KpiCard
@@ -142,7 +122,7 @@ export default function AICampaignAnalysisPage() {
                       >
                         Inspect
                       </Link>
-                    ) : row.fixed ? (
+                    ) : appliedDiagnosticIds.includes(row.id) ? (
                       <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                         <Check className="h-3.5 w-3.5" />
                         <span>Applied</span>
@@ -150,10 +130,15 @@ export default function AICampaignAnalysisPage() {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => applyDiagnosticFix(row.id, row.campaign)}
+                        onClick={() =>
+                          applyDiagnosticFix(row.id, row.campaign, {
+                            actionType: row.actionType,
+                            suggestedDailyBudget: row.suggestedDailyBudget,
+                          })
+                        }
                         className="rounded-lg bg-[#1456db] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
                       >
-                        Fix Now
+                        {row.actionLabel}
                       </button>
                     )}
                   </td>

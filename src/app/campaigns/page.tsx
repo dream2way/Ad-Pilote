@@ -2,13 +2,13 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, Megaphone, PauseCircle, PlayCircle, Plus, Search, Wallet } from "lucide-react";
+import { ChevronDown, Megaphone, PauseCircle, PlayCircle, Plus, Search, Sparkles, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { formatIndianNumber, formatINR } from "@/lib/format";
+import { formatExactINR, formatIndianNumber, formatINR, roundCurrency } from "@/lib/format";
 
 export default function CampaignsPage() {
   const {
@@ -47,7 +47,7 @@ export default function CampaignsPage() {
   const pausedDisplay = pausedCount;
   const draftDisplay = draftCount;
 
-  const totalSpend = filteredCampaigns.reduce((s, c) => s + c.spent, 0);
+  const totalSpend = roundCurrency(filteredCampaigns.reduce((s, c) => s + c.spent, 0));
   const totalLeads = filteredCampaigns.reduce((s, c) => s + c.results, 0);
 
   return (
@@ -65,13 +65,22 @@ export default function CampaignsPage() {
           </p>
         </div>
 
-        <Link
-          href="/campaigns/new"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>Create Campaign</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/campaigns/new?mode=ai"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 text-xs font-semibold text-[#1456db] transition hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>AI CPL Campaign Builder</span>
+          </Link>
+          <Link
+            href="/campaigns/new?mode=manual"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Create Campaign</span>
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
@@ -97,7 +106,7 @@ export default function CampaignsPage() {
         />
         <KpiCard
           label="Total Spend (30d)"
-          value={formatINR(totalSpend)}
+          value={formatExactINR(totalSpend)}
           valueColor="blue"
           badge={`${formatIndianNumber(totalLeads)} Leads`}
           badgeTone="green"
@@ -196,16 +205,16 @@ export default function CampaignsPage() {
                       <StatusBadge label={c.status} />
                     </td>
                     <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                      {formatINR(c.dailyBudget)}/day
+                      {formatINR(c.dailyBudget, Number.isInteger(c.dailyBudget) ? 0 : 2)}/day
                     </td>
                     <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                      {formatINR(c.spent)}
+                      {formatExactINR(c.spent)}
                     </td>
                     <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                       {c.results} {c.resultsUnit}
                     </td>
                     <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                      {c.cpl ? formatINR(c.cpl) : "—"}
+                      {c.cpl ? formatExactINR(c.cpl) : "—"}
                     </td>
                     <td className={`px-3 py-3.5 font-semibold tabular-nums ${roasColor}`}>
                       {c.roas ? `${c.roas.toFixed(1)}x` : "—"}

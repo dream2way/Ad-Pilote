@@ -19,6 +19,7 @@ export interface Client {
   blendedCpl: number;
   roas: number;
   status: ClientStatus;
+  hidden?: boolean;
 }
 
 export type PermissionHealth = "Healthy" | "Permission Warning" | "Auth Expired";
@@ -46,6 +47,12 @@ export interface MetaAdAccount {
   spend30d: number;
   activeCampaigns: number;
   assets: ConnectedAsset[];
+  hidden?: boolean;
+  adsFund?: number;
+  balance?: number;
+  isPrepayAccount?: boolean;
+  fundingSourceDisplay?: string;
+  accountStatusCode?: number;
 }
 
 export type CampaignStatus = "Active" | "Paused" | "Draft";
@@ -160,6 +167,8 @@ export interface AIRecommendation {
   confidence: number;
   clientId: string;
   campaignId?: string;
+  actionType?: "update_budget" | "pause_campaign" | "resume_campaign" | "review";
+  suggestedDailyBudget?: number;
   status: "Pending" | "Applied" | "Dismissed";
 }
 
@@ -261,6 +270,9 @@ export interface AIChatMessage {
     estimateText: string;
     actionLabel: string;
     applied?: boolean;
+    campaignId?: string;
+    actionType?: "update_budget" | "pause_campaign" | "resume_campaign";
+    suggestedDailyBudget?: number;
   };
 }
 
@@ -324,7 +336,23 @@ export interface SecurityLog {
   severity: "Info" | "Warning" | "Critical";
 }
 
+export type DateRangePreset =
+  | "last_7d"
+  | "last_14d"
+  | "last_30d"
+  | "last_90d"
+  | "this_month"
+  | "last_month"
+  | "custom";
+
+export interface DateRangeSelection {
+  preset: DateRangePreset;
+  since?: string; // YYYY-MM-DD
+  until?: string; // YYYY-MM-DD
+}
+
 export interface DailyMetricPoint {
+  isoDate?: string;
   date: string;
   spend: number;
   leads: number;
@@ -355,4 +383,89 @@ export interface ScheduledReport {
   format: "PDF" | "Excel" | "CSV";
   nextRun: string;
   status: "Active" | "Paused";
+}
+
+export interface AiCampaignMediaSummary {
+  source: "library" | "upload" | "none";
+  assetId?: string;
+  filename: string;
+  format: "Reel Video" | "Single Image" | "Carousel";
+  dimensions?: string;
+  aspectRatio?: string;
+  durationSeconds?: number;
+  sizeLabel?: string;
+  pastCtr?: number;
+  pastCpl?: number;
+}
+
+export interface AiCampaignBrief {
+  clientId: string;
+  clientName: string;
+  adAccountId: string;
+  objective: CampaignObjective;
+  budgetType: "Daily Budget" | "Lifetime Budget";
+  budgetAmount: number;
+  targetCpl?: number;
+  businessOffer: string;
+  locations: string;
+  ageRange: string;
+  gender: "All Genders" | "Men" | "Women";
+  leadFormType:
+    | "Qualified Low-CPL (Anti-Spam)"
+    | "Higher Intent"
+    | "More Volume"
+    | "Website Conversion";
+  qualifierQuestion?: string;
+  salesTeamHours?: string;
+  specialAdCategory: "None" | "Housing" | "Employment" | "Credit";
+  media: AiCampaignMediaSummary;
+}
+
+export interface AiCampaignScheduleRecommendation {
+  bestStartWindow: string;
+  peakHours: string;
+  bestDays: string;
+  recommendedDurationDays: number;
+  daypartingNote: string;
+  recommendedStartIso?: string;
+}
+
+export interface AiCampaignBlueprint {
+  strategySummary: string;
+  whyThisLowersCpl: string[];
+  estimatedCplRange: string;
+  estimatedDailyLeads: string;
+  estimatedQualifiedRate?: string;
+  campaign: {
+    name: string;
+    objective: CampaignObjective;
+    buyingType: string;
+    specialAdCategory: string;
+    budgetType: "Daily Budget" | "Lifetime Budget";
+    dailyBudget: number;
+    cboEnabled: boolean;
+    bidStrategy: string;
+  };
+  adSet: {
+    name: string;
+    locations: string;
+    ageRange: string;
+    gender: "All Genders" | "Men" | "Women";
+    placements: string;
+    optimizationGoal: string;
+    schedule: string;
+    recommendedSchedule?: AiCampaignScheduleRecommendation;
+  };
+  adCreative: {
+    adName: string;
+    format: "Reel Video" | "Single Image" | "Carousel";
+    primaryText: string;
+    headline: string;
+    cta: "Get Quote" | "Learn More" | "Sign Up" | "Shop Now" | "Book Now" | "Contact Us";
+    hookAnalysis: string;
+    creativeTweaks: string[];
+    leadFormAdvice: string;
+    antiSpamChecklist?: string[];
+  };
+  source?: string;
 }

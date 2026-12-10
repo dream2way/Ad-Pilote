@@ -2,18 +2,22 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Check, Network } from "lucide-react";
+import { Check, Network, ShieldCheck, Trash2 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { cn } from "@/lib/format";
 
 export default function IntegrationSettingsPage() {
-  const { integrationSettings, updateIntegrationSettings } = useAdPilot();
+  const { integrationSettings, updateIntegrationSettings, clearMetaConnection } = useAdPilot();
   const [autoSync, setAutoSync] = useState(integrationSettings.autoSyncInsights);
   const [instantWebhook, setInstantWebhook] = useState(
     integrationSettings.instantLeadWebhook
   );
   const [metaAppId, setMetaAppId] = useState(integrationSettings.metaAppId ?? "");
+  const savedToken = integrationSettings.metaAccessToken?.trim() ?? "";
+  const isPermanent =
+    integrationSettings.metaTokenType === "system_user" ||
+    integrationSettings.metaTokenExpiresAt === 0;
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,6 +123,55 @@ export default function IntegrationSettingsPage() {
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
             Used by Connect Meta Account to launch the Facebook Login popup.
           </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck
+                className={cn(
+                  "mt-0.5 h-4 w-4 shrink-0",
+                  savedToken ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400"
+                )}
+              />
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Persistent Meta Access Token
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {savedToken
+                    ? isPermanent
+                      ? "Connected with a Permanent (Never-Expiring) System User Token."
+                      : integrationSettings.metaTokenExpiresAt &&
+                          integrationSettings.metaTokenExpiresAt > 0
+                        ? `Connected (expires ${new Date(
+                            integrationSettings.metaTokenExpiresAt * 1000
+                          ).toLocaleString()}).`
+                        : "Saved in your private workspace for automatic daily syncing."
+                    : "No Meta access token saved yet. Connect once with a System User Token to avoid reconnecting daily."}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Link
+                href="/integrations/connect"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                {savedToken ? "Update Token" : "Connect Meta"}
+              </Link>
+              {savedToken ? (
+                <button
+                  type="button"
+                  onClick={clearMetaConnection}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-900 dark:text-rose-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Clear</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
         </div>
 
         <div className="flex justify-end pt-2">

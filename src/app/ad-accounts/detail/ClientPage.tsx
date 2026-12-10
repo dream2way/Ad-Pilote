@@ -1,20 +1,22 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, CreditCard, Link2, Megaphone, RefreshCw, Settings2, Wallet } from "lucide-react";
+import { ArrowLeft, CreditCard, Link2, Megaphone, PlusCircle, RefreshCw, Settings2, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { AddFundModal } from "@/components/AddFundModal";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { formatINR } from "@/lib/format";
+import { formatAccountFundSummary, formatExactINR, formatINR } from "@/lib/format";
 
 export default function AdAccountDetailsPage() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id");
   const { adAccounts, campaigns, syncAdAccount, reconnectAdAccount } = useAdPilot();
+  const [addFundOpen, setAddFundOpen] = useState(false);
 
   const account = adAccounts.find((a) => a.id === id) ?? adAccounts[0];
 
@@ -72,7 +74,15 @@ export default function AdAccountDetailsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {account.permissionStatus !== "Healthy" ? (
+          {account.permissionStatus === "Auth Expired" ? (
+            <Link
+              href="/integrations/connect"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              <span>Reconnect Meta Token</span>
+            </Link>
+          ) : account.permissionStatus !== "Healthy" ? (
             <button
               type="button"
               onClick={() => reconnectAdAccount(account.id)}
@@ -82,6 +92,14 @@ export default function AdAccountDetailsPage() {
               <span>Reconnect OAuth</span>
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => setAddFundOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+          >
+            <PlusCircle className="h-3.5 w-3.5" />
+            <span>Add Fund</span>
+          </button>
           <button
             type="button"
             onClick={() => syncAdAccount(account.id)}
@@ -100,7 +118,20 @@ export default function AdAccountDetailsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
+        {(() => {
+          const fund = formatAccountFundSummary(account);
+          return (
+            <KpiCard
+              label="Ads Fund / Balance"
+              value={fund.primary}
+              subtitle={fund.secondary ?? (account.isPrepayAccount ? "Prepaid" : "Meta Billing")}
+              badge={account.accountStatusCode === 3 ? "Payment Due" : undefined}
+              badgeTone="red"
+              icon={<Wallet className="h-4 w-4" />}
+            />
+          );
+        })()}
         <KpiCard
           label="Monthly Spend Cap"
           value={formatINR(account.monthlySpendCap)}
@@ -109,7 +140,7 @@ export default function AdAccountDetailsPage() {
         />
         <KpiCard
           label="30-Day Spend"
-          value={formatINR(account.spend30d)}
+          value={formatExactINR(account.spend30d)}
           valueColor="blue"
           badge="+14.2%"
           badgeTone="green"
@@ -186,6 +217,10 @@ export default function AdAccountDetailsPage() {
         </div>
         <PaginationBar total={account.assets.length} />
       </div>
+      <AddFundModal
+        account={addFundOpen ? account : null}
+        onClose={() => setAddFundOpen(false)}
+      />
     </div>
   );
 }

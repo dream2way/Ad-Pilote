@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Plus, Send, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { Check, Loader2, Plus, Send, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { cn } from "@/lib/format";
 
 const QUICK_PROMPTS = [
   "Analyse overall performance",
+  "How to reduce CPL on next Reel video?",
   "Find best-performing campaign",
   "Which campaigns have highest CPL?",
   "Identify wasted ad spend",
@@ -40,8 +42,16 @@ function formatEstimateText(text: string) {
 }
 
 export default function AIAssistantPage() {
-  const { aiThreads, addAiThread, sendAiMessage, applyAiThreadRecommendation } = useAdPilot();
-  const [activeThreadId, setActiveThreadId] = useState(aiThreads[0]?.id ?? "thread-1");
+  const {
+    aiThreads,
+    addAiThread,
+    deleteAiThread,
+    deleteAiMessage,
+    sendAiMessage,
+    aiResponding,
+    applyAiThreadRecommendation,
+  } = useAdPilot();
+  const [activeThreadId, setActiveThreadId] = useState(aiThreads[0]?.id ?? "");
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -49,26 +59,29 @@ export default function AIAssistantPage() {
   const messageCount = activeThread?.messages.length ?? 0;
 
   useEffect(() => {
-    if (messageCount > 1) {
+    if (messageCount > 1 || aiResponding) {
       endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
-  }, [messageCount]);
+  }, [messageCount, aiResponding]);
 
   const handleNewConversation = () => {
     const created = addAiThread("New Analysis Thread");
     setActiveThreadId(created.id);
   };
 
-  const handleSend = (promptText?: string) => {
+  const handleSend = async (promptText?: string) => {
     const query = (promptText ?? input).trim();
-    if (!query || !activeThread) return;
-    sendAiMessage(activeThread.id, query);
+    if (!query || aiResponding) return;
     if (!promptText) setInput("");
+    const targetId = await sendAiMessage(activeThread?.id, query);
+    if (targetId && targetId !== activeThreadId) {
+      setActiveThreadId(targetId);
+    }
   };
 
   return (
     <div className="space-y-5">
-      <PrototypeBanner message="AdPilot AI Prototype: Estimates and projections are based on historical sample data and are not guaranteed outcomes." />
+      <PrototypeBanner message="AdPilot AI Analyst: Powered by live connected Meta data (and Gemini Cloud Function when deployed)." />
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -80,14 +93,23 @@ export default function AIAssistantPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleNewConversation}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>New Conversation</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/campaigns/new?mode=ai"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 text-xs font-semibold text-[#1456db] transition hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
+          >
+            <Wand2 className="h-3.5 w-3.5" />
+            <span>Create Low-CPL Campaign</span>
+          </Link>
+          <button
+            type="button"
+            onClick={handleNewConversation}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>New Conversation</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -103,18 +125,33 @@ export default function AIAssistantPage() {
             {aiThreads.map((thread) => {
               const selected = thread.id === activeThread?.id;
               return (
-                <li key={thread.id}>
+                <li key={thread.id} className="group flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setActiveThreadId(thread.id)}
                     className={cn(
-                      "w-full truncate rounded-lg px-3 py-2.5 text-left text-xs font-medium transition",
+                      "min-w-0 flex-1 truncate rounded-lg px-3 py-2.5 text-left text-xs font-medium transition",
                       selected
                         ? "bg-orange-50/90 font-semibold text-orange-700 dark:bg-amber-950/40 dark:text-amber-300"
                         : "text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
                     )}
                   >
                     {thread.title}
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete conversation"
+                    aria-label={`Delete conversation ${thread.title}`}
+                    onClick={() => {
+                      deleteAiThread(thread.id);
+                      if (selected) {
+                        const next = aiThreads.find((t) => t.id !== thread.id);
+                        setActiveThreadId(next?.id ?? "");
+                      }
+                    }}
+                    className="rounded-md p-1.5 text-slate-400 opacity-70 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </li>
               );
@@ -149,28 +186,46 @@ export default function AIAssistantPage() {
               ) : null}
               {activeThread?.messages.map((msg) =>
                 msg.sender === "user" ? (
-                  <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-xl rounded-xl bg-[#1456db] px-4 py-2.5 text-xs text-white">
+                  <div key={msg.id} className="group flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      title="Delete message"
+                      aria-label="Delete message"
+                      onClick={() => deleteAiMessage(activeThread.id, msg.id)}
+                      className="rounded-md p-1 text-slate-400 opacity-60 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                    <div className="max-w-xl whitespace-pre-line rounded-xl bg-[#1456db] px-4 py-2.5 text-xs text-white">
                       {msg.content}
                     </div>
                   </div>
                 ) : (
                   <div
                     key={msg.id}
-                    className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-950/60"
+                    className="group rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-950/60"
                   >
-                    <div className="mb-2 flex items-center gap-2">
-                      <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                      <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                        AdPilot AI
-                      </span>
-                      <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[10.5px] font-semibold text-orange-700 dark:bg-amber-950/60 dark:text-amber-300">
-                        {msg.timestamp.startsWith("Data:")
-                          ? msg.timestamp
-                          : `Data: ${msg.timestamp}`}
-                      </span>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                        <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                          AdPilot AI
+                        </span>
+                        <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[10.5px] font-semibold text-orange-700 dark:bg-amber-950/60 dark:text-amber-300">
+                          {msg.timestamp}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        title="Delete message"
+                        aria-label="Delete message"
+                        onClick={() => deleteAiMessage(activeThread.id, msg.id)}
+                        className="rounded-md p-1 text-slate-400 opacity-60 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                    <p className="whitespace-pre-line text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                       {formatRichText(msg.content)}
                     </p>
 
@@ -206,6 +261,12 @@ export default function AIAssistantPage() {
                   </div>
                 )
               )}
+              {aiResponding ? (
+                <div className="flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/70 p-4 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-300">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1456db]" />
+                  <span>Analyzing live Meta performance metrics...</span>
+                </div>
+              ) : null}
               <div ref={endRef} />
             </div>
           </div>
@@ -226,10 +287,15 @@ export default function AIAssistantPage() {
             />
             <button
               type="submit"
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+              disabled={aiResponding}
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8] disabled:opacity-60"
             >
-              <Send className="h-3.5 w-3.5" />
-              <span>Send</span>
+              {aiResponding ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              <span>{aiResponding ? "Analyzing..." : "Send"}</span>
             </button>
           </form>
         </div>

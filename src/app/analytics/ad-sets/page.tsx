@@ -9,17 +9,15 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
-import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
+import { downloadCSV, formatExactINR, formatIndianNumber } from "@/lib/format";
 
 export default function AdSetAnalyticsPage() {
   const { filteredAdSets, showToast } = useAdPilot();
   const rows = filteredAdSets;
 
   const activeCount = filteredAdSets.filter((s) => s.status === "Active").length;
-  const bestCpl =
-    rows.length > 0
-      ? formatINR(Math.min(...rows.map((s) => s.cpl || 0).filter((v) => v > 0), 0))
-      : "—";
+  const positiveCpls = rows.map((s) => s.cpl || 0).filter((v) => v > 0);
+  const bestCpl = positiveCpls.length > 0 ? formatExactINR(Math.min(...positiveCpls)) : "—";
   const topPlacement = rows[0]?.placement ?? "—";
 
   const handleExport = () => {
@@ -132,7 +130,7 @@ export default function AdSetAnalyticsPage() {
                     {s.results}
                   </td>
                   <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
-                    {formatINR(s.cpl)}
+                    {s.cpl ? formatExactINR(s.cpl) : "—"}
                   </td>
                 </tr>
               ))}

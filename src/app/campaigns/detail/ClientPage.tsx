@@ -9,7 +9,7 @@ import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { formatINR } from "@/lib/format";
+import { formatExactINR, formatINR } from "@/lib/format";
 
 export default function CampaignDetailsPage() {
   const searchParams = useSearchParams();
@@ -91,7 +91,7 @@ export default function CampaignDetailsPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Amount Spent"
-          value={formatINR(campaign.spent)}
+          value={formatExactINR(campaign.spent)}
           valueColor="blue"
           badge="+10.2%"
           badgeTone="green"
@@ -106,7 +106,7 @@ export default function CampaignDetailsPage() {
         />
         <KpiCard
           label={costTitle}
-          value={campaign.cpl ? formatINR(campaign.cpl) : "—"}
+          value={campaign.cpl ? formatExactINR(campaign.cpl) : "—"}
           badge="-11.0%"
           badgeTone="green"
           icon={<TrendingDown className="h-4 w-4" />}
@@ -159,16 +159,16 @@ export default function CampaignDetailsPage() {
                     <StatusBadge label={set.status} />
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(set.dailyBudget)}/day
+                    {formatINR(set.dailyBudget, Number.isInteger(set.dailyBudget) ? 0 : 2)}/day
                   </td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                    {formatINR(set.spent)}
+                    {formatExactINR(set.spent)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {set.results}
                   </td>
                   <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
-                    {formatINR(set.cpl)}
+                    {set.cpl ? formatExactINR(set.cpl) : "—"}
                   </td>
                 </tr>
               ))}

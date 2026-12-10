@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
-import { downloadCSV, formatINR } from "@/lib/format";
+import { downloadCSV, formatExactINR, formatINR, roundCurrency } from "@/lib/format";
 
 export default function BudgetAnalyticsPage() {
   const { clients, filteredAccounts, selectedClientId, showToast } = useAdPilot();
@@ -23,7 +23,9 @@ export default function BudgetAnalyticsPage() {
     return filteredClients.map((client) => {
       const clientAccounts = filteredAccounts.filter((a) => a.clientId === client.id);
       const monthlyCap = clientAccounts.reduce((sum, a) => sum + a.monthlySpendCap, 0);
-      const spent30d = client.totalSpend || clientAccounts.reduce((sum, a) => sum + a.spend30d, 0);
+      const spent30d = roundCurrency(
+        client.totalSpend || clientAccounts.reduce((sum, a) => sum + a.spend30d, 0)
+      );
       const pct = monthlyCap > 0 ? ((spent30d / monthlyCap) * 100).toFixed(1) : "0.0";
       return {
         clientId: client.id,
@@ -31,17 +33,17 @@ export default function BudgetAnalyticsPage() {
         monthlyCap,
         spent30d,
         pacingPct: `${pct}%`,
-        dailyAvg: Math.round(spent30d / 30),
+        dailyAvg: roundCurrency(spent30d / 30),
         status: monthlyCap > 0 && spent30d / monthlyCap < 0.5 ? "Under-paced" : "On Track",
       };
     });
   }, [clients, filteredAccounts, selectedClientId]);
 
   const monthlyCap = visibleRows.reduce((sum, r) => sum + r.monthlyCap, 0);
-  const spendToDate = visibleRows.reduce((sum, r) => sum + r.spent30d, 0);
+  const spendToDate = roundCurrency(visibleRows.reduce((sum, r) => sum + r.spent30d, 0));
   const pacingBadge =
     monthlyCap > 0 ? `${((spendToDate / monthlyCap) * 100).toFixed(1)}% paced` : "0.0% paced";
-  const projectedEom = Math.round(spendToDate * 1.12);
+  const projectedEom = roundCurrency(spendToDate * 1.12);
   const underPacedCount = visibleRows.filter((r) => r.status === "Under-paced").length;
 
   const handleExport = () => {
@@ -79,7 +81,7 @@ export default function BudgetAnalyticsPage() {
         />
         <KpiCard
           label="Spend to Date"
-          value={formatINR(spendToDate)}
+          value={formatExactINR(spendToDate)}
           valueColor="blue"
           badge={pacingBadge}
           badgeTone="green"
@@ -87,7 +89,7 @@ export default function BudgetAnalyticsPage() {
         />
         <KpiCard
           label="Projected EOM"
-          value={formatINR(projectedEom)}
+          value={formatExactINR(projectedEom)}
           icon={<TrendingUp className="h-4 w-4" />}
         />
         <KpiCard
@@ -103,13 +105,13 @@ export default function BudgetAnalyticsPage() {
           label: "Ad Spend (₹)",
           color: "#0f4c81",
           getValue: (d) => d.spend,
-          formatValue: (v) => formatINR(v),
+          formatValue: (v) => formatExactINR(v),
         }}
         secondary={{
           label: "CPL (₹)",
           color: "#0ea5e9",
           getValue: (d) => d.cpl,
-          formatValue: (v) => formatINR(v),
+          formatValue: (v) => formatExactINR(v),
         }}
       />
 
@@ -150,13 +152,13 @@ export default function BudgetAnalyticsPage() {
                     {formatINR(row.monthlyCap)}
                   </td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                    {formatINR(row.spent30d)}
+                    {formatExactINR(row.spent30d)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {row.pacingPct}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(row.dailyAvg)}
+                    {formatExactINR(row.dailyAvg)}
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <StatusBadge label={row.status} variant="green" />

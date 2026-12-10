@@ -4,6 +4,7 @@ import React from "react";
 import { ArrowLeftRight, Download } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { AnalyticsSubNav, type AnalyticsTabKey } from "@/components/AnalyticsSubNav";
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { cn } from "@/lib/format";
 
 interface AnalyticsHeaderProps {
@@ -38,6 +39,7 @@ export function AnalyticsHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <DateRangePicker />
           <button
             type="button"
             onClick={handleCompare}

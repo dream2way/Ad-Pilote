@@ -8,10 +8,13 @@ import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
+  Info,
   KeyRound,
   Loader2,
   Network,
+  ShieldCheck,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { useAuth } from "@/context/AuthContext";
@@ -20,11 +23,14 @@ import {
   fetchMetaAccountById,
   fetchMetaDiscovery,
   getEnvMetaAppId,
+  inspectMetaToken,
+  isMetaAuthError,
   loginWithFacebookPopup,
   saveMetaSessionPages,
   saveMetaSessionToken,
   type DiscoveredMetaAccount,
   type DiscoveredMetaPage,
+  type MetaTokenInfo,
 } from "@/lib/meta/client";
 
 type ConnectMethod = "facebook" | "token";
@@ -39,6 +45,8 @@ export default function ConnectMetaAccountPage() {
     integrationSettings,
     updateIntegrationSettings,
     importMetaAdAccount,
+    saveMetaConnection,
+    clearMetaConnection,
     showToast,
   } = useAdPilot();
 
@@ -51,14 +59,22 @@ export default function ConnectMetaAccountPage() {
 
   const [tokenInput, setTokenInput] = useState("");
   const [adAccountIdInput, setAdAccountIdInput] = useState("");
+  const [rememberToken, setRememberToken] = useState(true);
 
   const [connecting, setConnecting] = useState(false);
   const [importingId, setImportingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tokenWarning, setTokenWarning] = useState<string | null>(null);
 
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [tokenInfo, setTokenInfo] = useState<MetaTokenInfo | null>(null);
   const [discoveredAccounts, setDiscoveredAccounts] = useState<DiscoveredMetaAccount[]>([]);
   const [discoveredPages, setDiscoveredPages] = useState<DiscoveredMetaPage[]>([]);
+
+  const savedToken = integrationSettings.metaAccessToken?.trim() ?? "";
+  const isSavedTokenPermanent =
+    integrationSettings.metaTokenType === "system_user" ||
+    integrationSettings.metaTokenExpiresAt === 0;
 
   const effectiveAppId = (editingAppId ? appIdDraft : savedAppId).trim();
 
@@ -73,6 +89,7 @@ export default function ConnectMetaAccountPage() {
 
   const handleFacebookConnect = async () => {
     setError(null);
+    setTokenWarning(null);
     if (!effectiveAppId) {
       setEditingAppId(true);
       setError(
@@ -92,10 +109,30 @@ export default function ConnectMetaAccountPage() {
       saveMetaSessionToken(token, user?.uid);
       setAccessToken(token);
 
-      const { accounts, pages } = await fetchMetaDiscovery(token);
+      const [{ accounts, pages }, inspected] = await Promise.all([
+        fetchMetaDiscovery(token),
+        inspectMetaToken(token),
+      ]);
       saveMetaSessionPages(pages, user?.uid);
+      setTokenInfo(inspected);
       setDiscoveredAccounts(accounts);
       setDiscoveredPages(pages);
+
+      saveMetaConnection({
+        accessToken: token,
+        pages,
+        tokenInfo: inspected ?? {
+          isValid: true,
+          type: "user",
+          expiresAt: Math.floor(Date.now() / 1000) + 7200,
+          neverExpires: false,
+        },
+        rememberToken: true,
+      });
+
+      setTokenWarning(
+        "Facebook Login Popup issues a temporary (~1–2 hour) browser session token. For a permanent one-time connection that never expires, switch to 'Access Token + Ad Account ID' and paste a Meta Business Manager System User Token."
+      );
 
       if (accounts.length === 0) {
         setError(
@@ -119,6 +156,7 @@ export default function ConnectMetaAccountPage() {
   const handleTokenConnect = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setTokenWarning(null);
     const cleanedToken = tokenInput.trim();
     const cleanedAccountId = adAccountIdInput.trim();
     if (!cleanedToken) {
@@ -128,16 +166,33 @@ export default function ConnectMetaAccountPage() {
 
     setConnecting(true);
     try {
+      const [result, inspected] = await Promise.all([
+        cleanedAccountId
+          ? fetchMetaAccountById(cleanedAccountId, cleanedToken)
+          : fetchMetaDiscovery(cleanedToken),
+        inspectMetaToken(cleanedToken),
+      ]);
+
       saveMetaSessionToken(cleanedToken, user?.uid);
-      setAccessToken(cleanedToken);
-
-      const result = cleanedAccountId
-        ? await fetchMetaAccountById(cleanedAccountId, cleanedToken)
-        : await fetchMetaDiscovery(cleanedToken);
-
       saveMetaSessionPages(result.pages, user?.uid);
+      setAccessToken(cleanedToken);
+      setTokenInfo(inspected);
       setDiscoveredAccounts(result.accounts);
       setDiscoveredPages(result.pages);
+
+      saveMetaConnection({
+        accessToken: cleanedToken,
+        pages: result.pages,
+        tokenInfo: inspected,
+        rememberToken,
+      });
+
+      if (inspected && !inspected.neverExpires && inspected.expiresAt) {
+        const expText = new Date(inspected.expiresAt * 1000).toLocaleString();
+        setTokenWarning(
+          `Note: Meta reports this is a temporary token that expires on ${expText}. For a one-time connection that never expires, generate a System User Token with Expiration = "Never" in Meta Business Manager.`
+        );
+      }
 
       if (cleanedAccountId && result.accounts.length === 1) {
         await importMetaAdAccount({
@@ -145,6 +200,8 @@ export default function ConnectMetaAccountPage() {
           pages: result.pages,
           clientId,
           accessToken: cleanedToken,
+          tokenInfo: inspected,
+          rememberToken,
         });
         router.push("/ad-accounts");
         return;
@@ -161,11 +218,17 @@ export default function ConnectMetaAccountPage() {
         );
       }
     } catch (err) {
-      setError(
+      const rawMsg =
         err instanceof Error
           ? err.message
-          : "Could not verify Meta Access Token or fetch Ad Account."
-      );
+          : "Could not verify Meta Access Token or fetch Ad Account.";
+      if (isMetaAuthError(err)) {
+        setError(
+          `${rawMsg} — Temporary Graph API Explorer and Facebook Login tokens expire after 1–2 hours. To connect only once and manage permanently, generate a System User Access Token with Expiration set to "Never" in Meta Business Settings.`
+        );
+      } else {
+        setError(rawMsg);
+      }
     } finally {
       setConnecting(false);
     }
@@ -180,6 +243,8 @@ export default function ConnectMetaAccountPage() {
         pages: discoveredPages,
         clientId,
         accessToken: accessToken ?? undefined,
+        tokenInfo,
+        rememberToken,
       });
       router.push("/ad-accounts");
     } catch (err) {
@@ -199,6 +264,8 @@ export default function ConnectMetaAccountPage() {
           pages: discoveredPages,
           clientId,
           accessToken: accessToken ?? undefined,
+          tokenInfo,
+          rememberToken,
         });
       }
       router.push("/ad-accounts");
@@ -232,6 +299,37 @@ export default function ConnectMetaAccountPage() {
       </div>
 
       <div className="max-w-2xl space-y-5 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+        {savedToken ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+            <div className="flex items-start gap-2.5 text-emerald-800 dark:text-emerald-200">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div>
+                <div className="font-semibold">
+                  {isSavedTokenPermanent
+                    ? "Permanent Meta Connection Saved (Never Expires)"
+                    : "Meta Connection Saved in Workspace"}
+                </div>
+                <div className="mt-0.5 text-[11px] text-emerald-700/90 dark:text-emerald-300/90">
+                  {integrationSettings.metaTokenExpiresAt &&
+                  integrationSettings.metaTokenExpiresAt > 0
+                    ? `Expires on ${new Date(
+                        integrationSettings.metaTokenExpiresAt * 1000
+                      ).toLocaleString()} — replace with a System User Token for never-expiring access.`
+                    : "Your saved token stays active across browser restarts so you can sync & manage accounts without reconnecting."}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearMetaConnection}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <Trash2 className="h-3 w-3 text-rose-500" />
+              <span>Clear Token</span>
+            </button>
+          </div>
+        ) : null}
+
         {/* Connection Method Tabs */}
         <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
           <button
@@ -294,6 +392,13 @@ export default function ConnectMetaAccountPage() {
           <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
+          </div>
+        ) : null}
+
+        {tokenWarning ? (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{tokenWarning}</span>
           </div>
         ) : null}
 
@@ -382,9 +487,58 @@ export default function ConnectMetaAccountPage() {
                 Imports Ad Accounts, Pages/IG, Campaigns, Ad Sets, Ads, Media &amp; Leads
               </span>
             </div>
+
+            <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 px-3.5 py-2.5 text-[11px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+              <strong>Want to connect once and never reconnect every day?</strong> Facebook Login
+              Popup issues a short-lived (~1–2 hour) token. Switch to{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setMethod("token");
+                  setError(null);
+                }}
+                className="font-semibold underline"
+              >
+                Access Token + Ad Account ID
+              </button>{" "}
+              and paste a permanent <strong>System User Token</strong> (Expiration = Never).
+            </div>
           </div>
         ) : (
           <form onSubmit={handleTokenConnect} className="space-y-4">
+            <div className="rounded-xl border border-blue-200/80 bg-blue-50/60 p-3.5 text-[11px] text-slate-700 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-slate-300">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  One-Time Permanent Connection Guide (Never Expires)
+                </span>
+                <a
+                  href="https://business.facebook.com/settings/system-users"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[#1456db] hover:underline dark:text-blue-400"
+                >
+                  <span>Open Business System Users</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <ol className="mt-1.5 list-inside list-decimal space-y-1 text-slate-600 dark:text-slate-300">
+                <li>
+                  In <strong>Meta Business Settings → Users → System Users</strong>, create or
+                  select an <strong>Admin</strong> System User.
+                </li>
+                <li>
+                  Click <strong>Assign Assets</strong> and grant <strong>Full Control</strong> to
+                  your Ad Accounts &amp; Facebook Pages.
+                </li>
+                <li>
+                  Click <strong>Generate New Token</strong>, choose your App, set{" "}
+                  <strong>Expiration = Never</strong>, and enable{" "}
+                  <code>ads_read</code>, <code>ads_management</code>, <code>leads_retrieval</code>,{" "}
+                  <code>pages_show_list</code>, <code>instagram_basic</code>.
+                </li>
+              </ol>
+            </div>
+
             <div>
               <label
                 htmlFor="direct-ad-account-id"
@@ -407,15 +561,15 @@ export default function ConnectMetaAccountPage() {
                   htmlFor="meta-access-token"
                   className="text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
-                  Meta Access Token (System User or Graph API Explorer) *
+                  Meta Access Token (Permanent System User Token recommended) *
                 </label>
                 <a
-                  href="https://developers.facebook.com/tools/explorer/"
+                  href="https://business.facebook.com/settings/system-users"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1456db] hover:underline dark:text-blue-400"
                 >
-                  <span>Graph API Explorer</span>
+                  <span>Meta System Users</span>
                   <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
@@ -425,13 +579,22 @@ export default function ConnectMetaAccountPage() {
                 type="password"
                 value={tokenInput}
                 onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="Paste EAAG... access token"
+                placeholder="Paste permanent System User EAAG... token"
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-mono text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               />
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                Token stays only in your browser session memory for Graph API calls and is never saved
-                to Firestore.
-              </p>
+              <label className="mt-2.5 flex cursor-pointer items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={rememberToken}
+                  onChange={(e) => setRememberToken(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-[#1456db] focus:ring-[#1456db]"
+                />
+                <span>
+                  {rememberToken
+                    ? "Keep connected permanently — saves token in your private workspace (browser + Firestore) so you only connect once and don't have to reconnect every day."
+                    : "Session only — token stays only in memory for this browser session."}
+                </span>
+              </label>
             </div>
 
             <button

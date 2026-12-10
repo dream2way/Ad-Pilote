@@ -7,7 +7,7 @@ import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { formatIndianNumber, formatINR } from "@/lib/format";
+import { formatExactINR, formatIndianNumber } from "@/lib/format";
 import type { AdCreative } from "@/lib/types";
 
 export default function AdsManagementPage() {
@@ -173,7 +173,7 @@ export default function AdsManagementPage() {
                     {ad.ctr.toFixed(2)}%
                   </td>
                   <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
-                    {formatINR(ad.spent)}
+                    {formatExactINR(ad.spent)}
                   </td>
                 </tr>
               ))}

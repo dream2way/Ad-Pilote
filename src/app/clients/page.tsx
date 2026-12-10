@@ -6,37 +6,53 @@ import {
   AlertTriangle,
   Briefcase,
   CheckCircle2,
+  Eye,
+  EyeOff,
   FolderSearch,
   Search,
+  Trash2,
   UserPlus,
   Wallet,
+  X,
 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { formatINR } from "@/lib/format";
+import { cn, formatExactINR } from "@/lib/format";
+import type { Client } from "@/lib/types";
+
+type VisibilityFilter = "visible" | "hidden" | "all";
 
 export default function ClientsOverviewPage() {
-  const { clients } = useAdPilot();
+  const { clients, toggleClientHidden, deleteClient } = useAdPilot();
   const [search, setSearch] = useState("");
+  const [visibility, setVisibility] = useState<VisibilityFilter>("visible");
+  const [deleteTarget, setDeleteTarget] = useState<Client | null>(null);
+
+  const visibleClientsCount = clients.filter((c) => !c.hidden).length;
+  const hiddenClientsCount = clients.filter((c) => Boolean(c.hidden)).length;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(
-      (c) =>
+    return clients.filter((c) => {
+      if (visibility === "visible" && c.hidden) return false;
+      if (visibility === "hidden" && !c.hidden) return false;
+      if (!q) return true;
+      return (
         c.name.toLowerCase().includes(q) ||
         c.legalName.toLowerCase().includes(q) ||
         c.contactPerson.toLowerCase().includes(q) ||
         c.email.toLowerCase().includes(q)
-    );
-  }, [clients, search]);
+      );
+    });
+  }, [clients, search, visibility]);
 
-  const totalSpend = clients.reduce((s, c) => s + c.totalSpend, 0);
-  const activeCount = clients.filter((c) => c.status === "Active").length;
-  const alertCount = clients.filter((c) => c.status !== "Active").length;
+  const activeClientsList = clients.filter((c) => !c.hidden);
+  const totalSpend = activeClientsList.reduce((s, c) => s + c.totalSpend, 0);
+  const activeCount = activeClientsList.filter((c) => c.status === "Active").length;
+  const alertCount = activeClientsList.filter((c) => c.status !== "Active").length;
 
   return (
     <div className="space-y-5">
@@ -64,8 +80,8 @@ export default function ClientsOverviewPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Total Clients"
-          value={String(clients.length)}
-          subtitle="Agency roster"
+          value={String(visibleClientsCount)}
+          subtitle={hiddenClientsCount > 0 ? `${hiddenClientsCount} hidden` : "Agency roster"}
           icon={<Briefcase className="h-4 w-4" />}
         />
         <KpiCard
@@ -82,7 +98,7 @@ export default function ClientsOverviewPage() {
         />
         <KpiCard
           label="Total Client Spend"
-          value={formatINR(totalSpend)}
+          value={formatExactINR(totalSpend)}
           valueColor="blue"
           subtitle="Last 30 days"
           icon={<Wallet className="h-4 w-4" />}
@@ -100,14 +116,40 @@ export default function ClientsOverviewPage() {
               Each client maintains an isolated workspace and dedicated Meta ad account mapping.
             </p>
           </div>
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search clients..."
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-950">
+              {(
+                [
+                  { id: "visible", label: `Visible (${visibleClientsCount})` },
+                  { id: "hidden", label: `Hidden (${hiddenClientsCount})` },
+                  { id: "all", label: `All (${clients.length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setVisibility(tab.id)}
+                  className={cn(
+                    "rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition",
+                    visibility === tab.id
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
+                      : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-56">
+              <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search clients..."
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </div>
           </div>
         </div>
 
@@ -123,14 +165,17 @@ export default function ClientsOverviewPage() {
                 <th className="px-3 py-3">Total Spend</th>
                 <th className="px-3 py-3">Total Leads</th>
                 <th className="px-3 py-3">Status</th>
-                <th className="px-5 py-3 text-right">Workspace</th>
+                <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.map((client) => (
                 <tr
                   key={client.id}
-                  className="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                  className={cn(
+                    "transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40",
+                    client.hidden && "opacity-75"
+                  )}
                 >
                   <td className="px-5 py-3.5 font-semibold">
                     <Link
@@ -151,35 +196,72 @@ export default function ClientsOverviewPage() {
                     {client.adAccountsCount}
                   </td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                    {formatINR(client.totalSpend)}
+                    {formatExactINR(client.totalSpend)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {client.totalLeads}
                   </td>
                   <td className="px-3 py-3.5">
-                    <StatusBadge label={client.status} />
+                    <StatusBadge label={client.hidden ? "Hidden" : client.status} />
                   </td>
                   <td className="px-5 py-3.5 text-right">
-                    <Link
-                      href={`/clients/workspace?id=${client.id}`}
-                      className="text-xs font-semibold text-[#1456db] hover:underline dark:text-blue-400"
-                    >
-                      Open
-                    </Link>
+                    <div className="inline-flex items-center gap-2">
+                      <Link
+                        href={`/clients/workspace?id=${client.id}`}
+                        className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#1456db] transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
+                      >
+                        Open
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => toggleClientHidden(client.id)}
+                        title={client.hidden ? "Unhide client" : "Hide client"}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        {client.hidden ? (
+                          <>
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Unhide</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            <span>Hide</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(client)}
+                        title="Delete client"
+                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-900 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-5 py-8 text-center text-xs text-slate-500">
-                    No clients matched &ldquo;{search}&rdquo;.{" "}
-                    <button
-                      type="button"
-                      onClick={() => setSearch("")}
-                      className="font-semibold text-[#1456db] hover:underline"
-                    >
-                      Clear filter
-                    </button>
+                    {search.trim() ? (
+                      <>
+                        No clients matched &ldquo;{search}&rdquo;.{" "}
+                        <button
+                          type="button"
+                          onClick={() => setSearch("")}
+                          className="font-semibold text-[#1456db] hover:underline"
+                        >
+                          Clear filter
+                        </button>
+                      </>
+                    ) : visibility === "hidden" ? (
+                      "No hidden clients."
+                    ) : (
+                      "No visible clients."
+                    )}
                   </td>
                 </tr>
               ) : null}
@@ -207,6 +289,66 @@ export default function ClientsOverviewPage() {
           >
             Add New Client
           </Link>
+        </div>
+      ) : null}
+      {deleteTarget ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Delete Client Workspace?
+                </h3>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Are you sure you want to permanently delete{" "}
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {deleteTarget.name}
+                  </strong>
+                  ? This will remove its linked ad accounts ({deleteTarget.adAccountsCount}),
+                  campaigns, leads, and reports from your workspace.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              {!deleteTarget.hidden ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleClientHidden(deleteTarget.id);
+                    setDeleteTarget(null);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  Hide Instead
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  deleteClient(deleteTarget.id);
+                  setDeleteTarget(null);
+                }}
+                className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                Delete Client
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

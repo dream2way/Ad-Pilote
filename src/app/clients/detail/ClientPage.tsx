@@ -2,8 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { FileText, LayoutGrid } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Eye, EyeOff, FileText, LayoutGrid, Trash2 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -11,13 +11,23 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { downloadCSV } from "@/lib/format";
 
 export default function ClientProfilePage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const id = searchParams.get("id");
-  const { clients, adAccounts, campaigns, updateClientNotes, showToast } = useAdPilot();
+  const {
+    clients,
+    adAccounts,
+    campaigns,
+    updateClientNotes,
+    toggleClientHidden,
+    deleteClient,
+    showToast,
+  } = useAdPilot();
 
   const client = clients.find((c) => c.id === id) ?? clients[0];
   const [editingNotes, setEditingNotes] = React.useState(false);
   const [notesDraft, setNotesDraft] = React.useState(client?.notes ?? "");
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
 
   if (!client) {
     return (
@@ -66,6 +76,31 @@ export default function ClientProfilePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => toggleClientHidden(client.id)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            {client.hidden ? (
+              <>
+                <Eye className="h-3.5 w-3.5" />
+                <span>Unhide Client</span>
+              </>
+            ) : (
+              <>
+                <EyeOff className="h-3.5 w-3.5" />
+                <span>Hide Client</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-900 dark:text-rose-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Delete</span>
+          </button>
           <Link
             href={`/clients/workspace?id=${client.id}`}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
@@ -224,6 +259,39 @@ export default function ClientProfilePage() {
           <PaginationBar total={assignedAccounts.length} />
         </div>
       </div>
+      {confirmDelete ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Delete {client.name}?
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              This permanently removes {client.name} and its linked ad accounts, campaigns, and
+              leads from your workspace.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  deleteClient(client.id);
+                  setConfirmDelete(false);
+                  router.push("/clients");
+                }}
+                className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                Delete Client
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

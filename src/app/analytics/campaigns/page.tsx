@@ -9,7 +9,7 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
-import { downloadCSV, formatINR } from "@/lib/format";
+import { downloadCSV, formatExactINR, formatINR } from "@/lib/format";
 
 export default function CampaignAnalyticsPage() {
   const { filteredCampaigns, showToast } = useAdPilot();
@@ -92,7 +92,7 @@ export default function CampaignAnalyticsPage() {
           label: "CPL (₹)",
           color: "#0ea5e9",
           getValue: (d) => d.cpl,
-          formatValue: (v) => formatINR(v),
+          formatValue: (v) => formatExactINR(v),
         }}
       />
 
@@ -133,13 +133,13 @@ export default function CampaignAnalyticsPage() {
                   </td>
                   <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">{c.objective}</td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                    {formatINR(c.spent)}
+                    {formatExactINR(c.spent)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {c.frequency.toFixed(1)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(c.cpm)}
+                    {formatExactINR(c.cpm)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {formatINR(c.cpc, 2)}

@@ -18,7 +18,7 @@ import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatINR } from "@/lib/format";
+import { formatExactINR, formatINR } from "@/lib/format";
 
 export default function AdSetDetailsPage() {
   const searchParams = useSearchParams();
@@ -130,19 +130,19 @@ export default function AdSetDetailsPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Daily Budget"
-          value={formatINR(adSet.dailyBudget)}
+          value={formatINR(adSet.dailyBudget, Number.isInteger(adSet.dailyBudget) ? 0 : 2)}
           icon={<CreditCard className="h-4 w-4" />}
         />
         <KpiCard
           label="Amount Spent"
-          value={formatINR(adSet.spent)}
+          value={formatExactINR(adSet.spent)}
           valueColor="blue"
           icon={<Wallet className="h-4 w-4" />}
         />
         <KpiCard
           label={resultsLabel}
           value={String(adSet.results)}
-          badge={adSet.cpl ? `${formatINR(adSet.cpl)} CPL` : "Pending"}
+          badge={adSet.cpl ? `${formatExactINR(adSet.cpl)} CPL` : "Pending"}
           badgeTone="green"
           icon={<Users className="h-4 w-4" />}
         />
@@ -218,7 +218,7 @@ export default function AdSetDetailsPage() {
                       {ad.ctr.toFixed(2)}%
                     </td>
                     <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
-                      {formatINR(ad.spent)}
+                      {formatExactINR(ad.spent)}
                     </td>
                   </tr>
                 ))}

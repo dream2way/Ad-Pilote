@@ -6,7 +6,7 @@ import { ChevronDown, Plus, Search, X } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { formatINR } from "@/lib/format";
+import { formatExactINR, formatINR } from "@/lib/format";
 
 export default function AdSetsPage() {
   const { filteredAdSets, campaigns, addAdSet } = useAdPilot();
@@ -169,10 +169,10 @@ export default function AdSetsPage() {
                     {set.optimizationGoal}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(set.dailyBudget)}/d
+                    {formatINR(set.dailyBudget, Number.isInteger(set.dailyBudget) ? 0 : 2)}/d
                   </td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                    {formatINR(set.spent)}
+                    {formatExactINR(set.spent)}
                   </td>
                   <td className="px-5 py-3.5 text-right font-medium tabular-nums text-slate-800 dark:text-slate-200">
                     {set.resultsLabel}

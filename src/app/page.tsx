@@ -16,20 +16,46 @@ import {
   Zap,
 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { OverviewTrendChart } from "@/components/ui/TrendChart";
-import { PERFORMANCE_TREND_30D } from "@/lib/seed-data";
-import { cn, downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
+import {
+  calculateCpl,
+  cn,
+  downloadCSV,
+  formatExactINR,
+  formatIndianNumber,
+  formatINR,
+  roundCurrency,
+} from "@/lib/format";
 
 type TrendTab = "Spend & Leads" | "CPL & ROAS" | "Reach & Impressions" | "Campaigns";
+
+function formatDeltaBadge(
+  current: number,
+  previous: number | undefined,
+  lowerIsBetter = false
+): { badge?: string; badgeTone?: "green" | "red"; badgeTrend?: "up" | "down" } {
+  if (previous === undefined || previous <= 0) return {};
+  const pct = ((current - previous) / previous) * 100;
+  if (!Number.isFinite(pct)) return {};
+  const rounded = Math.round(pct * 10) / 10;
+  const isUp = rounded >= 0;
+  const good = lowerIsBetter ? !isUp : isUp;
+  return {
+    badge: `${isUp ? "+" : ""}${rounded.toFixed(1)}%`,
+    badgeTone: good ? "green" : "red",
+    badgeTrend: isUp ? "up" : "down",
+  };
+}
 
 export default function OverviewPage() {
   const {
     filteredCampaigns,
-    dateRange,
-    setDateRange,
+    dailyTrendPoints,
+    prevPeriodSummary,
     comparePrevPeriod,
     setComparePrevPeriod,
     notifications,
@@ -43,12 +69,12 @@ export default function OverviewPage() {
   );
 
   const metrics = useMemo(() => {
-    const spend = filteredCampaigns.reduce((s, c) => s + c.spent, 0);
+    const spend = roundCurrency(filteredCampaigns.reduce((s, c) => s + c.spent, 0));
     const impressions = filteredCampaigns.reduce((s, c) => s + c.impressions, 0);
     const reach = filteredCampaigns.reduce((s, c) => s + c.reach, 0);
     const clicks = filteredCampaigns.reduce((s, c) => s + c.clicks, 0);
     const leads = filteredCampaigns.reduce((s, c) => s + c.results, 0);
-    const cpl = leads > 0 ? Math.round(spend / leads) : 0;
+    const cpl = calculateCpl(spend, leads);
     const ctr = impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(2)) : 0;
     const cpc = clicks > 0 ? Number((spend / clicks).toFixed(2)) : 0;
     const cpm = impressions > 0 ? Number(((spend / impressions) * 1000).toFixed(2)) : 0;
@@ -135,19 +161,7 @@ export default function OverviewPage() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Date Selector */}
-          <div className="relative">
-            <select
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              aria-label="Date Range"
-              className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-medium text-slate-700 shadow-xs transition hover:border-slate-300 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-            >
-              <option>Last 30 Days (Nov 2 – Dec 1)</option>
-              <option>Last 7 Days (Nov 25 – Dec 1)</option>
-              <option>Last 90 Days (Sep 3 – Dec 1)</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute top-2.5 right-2.5 h-3.5 w-3.5 text-slate-400" />
-          </div>
+          <DateRangePicker />
 
           {/* Compare prev. period */}
           <button
@@ -196,34 +210,52 @@ export default function OverviewPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Total Ad Spend"
-          value={formatINR(metrics.spend)}
+          value={formatExactINR(metrics.spend)}
+          {...(comparePrevPeriod
+            ? formatDeltaBadge(metrics.spend, prevPeriodSummary?.spend)
+            : {})}
           subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
           tooltip="Total Meta ad spend across selected clients & accounts"
         />
         <KpiCard
           label="Total Impressions"
           value={formatIndianNumber(metrics.impressions)}
+          {...(comparePrevPeriod
+            ? formatDeltaBadge(metrics.impressions, prevPeriodSummary?.impressions)
+            : {})}
           subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="Total Reach"
           value={formatIndianNumber(metrics.reach)}
+          {...(comparePrevPeriod
+            ? formatDeltaBadge(metrics.reach, prevPeriodSummary?.reach)
+            : {})}
           subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="Total Clicks"
           value={formatIndianNumber(metrics.clicks)}
+          {...(comparePrevPeriod
+            ? formatDeltaBadge(metrics.clicks, prevPeriodSummary?.clicks)
+            : {})}
           subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
 
         <KpiCard
           label="Total Leads"
           value={formatIndianNumber(metrics.leads)}
+          {...(comparePrevPeriod
+            ? formatDeltaBadge(metrics.leads, prevPeriodSummary?.leads)
+            : {})}
           subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
           label="Cost Per Lead (CPL)"
-          value={formatINR(metrics.cpl)}
+          value={formatExactINR(metrics.cpl)}
+          {...(comparePrevPeriod
+            ? formatDeltaBadge(metrics.cpl, prevPeriodSummary?.cpl, true)
+            : {})}
           subtitle={comparePrevPeriod ? "Comparing prev. period" : "Selected date window"}
         />
         <KpiCard
@@ -292,7 +324,7 @@ export default function OverviewPage() {
             ))}
           </div>
 
-          <OverviewTrendChart data={PERFORMANCE_TREND_30D} activeTab={trendTab} />
+          <OverviewTrendChart data={dailyTrendPoints} activeTab={trendTab} />
         </div>
 
         {/* AI Performance Overview Card */}
@@ -334,7 +366,7 @@ export default function OverviewPage() {
                           {topCampaign.name} ({topCampaign.clientName})
                         </div>
                         <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          {topCampaign.roas.toFixed(1)}x ROAS · {formatINR(topCampaign.cpl)} CPL
+                          {topCampaign.roas.toFixed(1)}x ROAS · {formatExactINR(topCampaign.cpl)} CPL
                         </div>
                       </div>
                       {highCplCampaign ? (
@@ -346,7 +378,7 @@ export default function OverviewPage() {
                             {highCplCampaign.name}
                           </div>
                           <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
-                            {formatINR(highCplCampaign.cpl)} CPL · {highCplCampaign.ctr.toFixed(2)}% CTR
+                            {formatExactINR(highCplCampaign.cpl)} CPL · {highCplCampaign.ctr.toFixed(2)}% CTR
                           </div>
                         </div>
                       ) : null}
@@ -445,10 +477,10 @@ export default function OverviewPage() {
                     </td>
                     <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">{c.objective}</td>
                     <td className="px-3 py-3.5 text-right font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                      {formatINR(c.spent)}
+                      {formatExactINR(c.spent)}
                     </td>
                     <td className="px-3 py-3.5 text-right tabular-nums text-slate-600 dark:text-slate-300">
-                      {c.cpl ? formatINR(c.cpl) : "—"}
+                      {c.cpl ? formatExactINR(c.cpl) : "—"}
                     </td>
                     <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                       {c.roas ? `${c.roas.toFixed(1)}x` : "—"}

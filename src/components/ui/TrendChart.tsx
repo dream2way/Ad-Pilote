@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import type { DailyMetricPoint } from "@/lib/types";
-import { formatIndianNumber, formatINR } from "@/lib/format";
+import { formatFullDate } from "@/lib/date-range";
+import { formatExactINR, formatIndianNumber } from "@/lib/format";
 
 interface SeriesConfig {
   label: string;
@@ -44,7 +45,7 @@ export function TrendChart({
   }
 
   const width = 680;
-  const padLeft = showAxes ? 44 : 12;
+  const padLeft = showAxes ? 54 : 12;
   const padRight = 16;
   const padTop = 16;
   const padBottom = showAxes ? 28 : 12;
@@ -63,12 +64,12 @@ export function TrendChart({
     padLeft + (data.length <= 1 ? plotW / 2 : (i / (data.length - 1)) * plotW);
 
   const yPrimary = (v: number) => {
-    const ratio = (v - minPrimary) / Math.max(maxPrimary - minPrimary, 1);
+    const ratio = (v - minPrimary) / Math.max(maxPrimary - minPrimary, 1e-6);
     return padTop + plotH - ratio * plotH;
   };
 
   const ySecondary = (v: number) => {
-    const ratio = (v - minSecondary) / Math.max(maxSecondary - minSecondary, 1);
+    const ratio = (v - minSecondary) / Math.max(maxSecondary - minSecondary, 1e-6);
     return padTop + plotH - ratio * plotH;
   };
 
@@ -90,7 +91,11 @@ export function TrendChart({
     : "";
 
   const gridLines = [0, 0.25, 0.5, 0.75, 1];
-  const defaultYLabels = ["₹6k", "₹12k", "₹18k", "₹24k"];
+  const computedYLabels = gridLines.map((step) => {
+    const val = minPrimary + step * (maxPrimary - minPrimary);
+    return primary.formatValue(Math.round(val * 100) / 100);
+  });
+  const xTickStep = Math.max(1, Math.ceil((data.length - 1) / 5));
 
   return (
     <div className="relative w-full select-none">
@@ -130,7 +135,7 @@ export function TrendChart({
           {/* Horizontal dashed grid lines */}
           {gridLines.map((step, idx) => {
             const y = padTop + plotH - step * plotH;
-            const label = yAxisLabels?.[idx] ?? defaultYLabels[idx];
+            const label = yAxisLabels?.[idx] ?? computedYLabels[idx];
             return (
               <g key={step}>
                 <line
@@ -201,10 +206,14 @@ export function TrendChart({
             const cy1 = yPrimary(primary.getValue(pt));
             const cy2 = secondary ? ySecondary(secondary.getValue(pt)) : null;
             const showLabel =
-              showAxes && (i === 0 || i === 2 || i === 4 || i === 6 || i === data.length - 1);
+              showAxes &&
+              (data.length <= 6 ||
+                i === 0 ||
+                i === data.length - 1 ||
+                (i % xTickStep === 0 && data.length - 1 - i >= Math.ceil(xTickStep / 2)));
 
             return (
-              <g key={pt.date}>
+              <g key={pt.isoDate || pt.date}>
                 {secondary && cy2 !== null ? (
                   <circle
                     cx={cx}
@@ -254,11 +263,11 @@ export function TrendChart({
           <div
             className="pointer-events-none absolute top-2 z-10 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-md backdrop-blur dark:border-slate-700 dark:bg-slate-900/95"
             style={{
-              left: `${Math.min(72, Math.max(6, (hoverIdx / (data.length - 1)) * 84))}%`,
+              left: `${Math.min(72, Math.max(6, (hoverIdx / Math.max(data.length - 1, 1)) * 84))}%`,
             }}
           >
             <div className="font-semibold text-slate-800 dark:text-slate-100">
-              {data[hoverIdx].date}, 2026
+              {data[hoverIdx].isoDate ? formatFullDate(data[hoverIdx].isoDate) : data[hoverIdx].date}
             </div>
             <div className="mt-1 flex items-center gap-2 text-slate-600 dark:text-slate-300">
               <span
@@ -300,12 +309,11 @@ export function OverviewTrendChart({
     return (
       <TrendChart
         data={data}
-        yAxisLabels={["₹240", "₹290", "₹340", "₹390"]}
         primary={{
           label: "Cost Per Lead (₹)",
           color: "#0f4c81",
           getValue: (d) => d.cpl,
-          formatValue: (v) => formatINR(v),
+          formatValue: (v) => formatExactINR(v),
         }}
         secondary={{
           label: "ROAS (x)",
@@ -320,7 +328,6 @@ export function OverviewTrendChart({
     return (
       <TrendChart
         data={data}
-        yAxisLabels={["20k", "35k", "50k", "65k"]}
         primary={{
           label: "Impressions",
           color: "#0f4c81",
@@ -340,12 +347,11 @@ export function OverviewTrendChart({
     return (
       <TrendChart
         data={data}
-        yAxisLabels={["₹8k", "₹14k", "₹20k", "₹26k"]}
         primary={{
           label: "Campaign Spend (₹)",
           color: "#1456db",
           getValue: (d) => d.spend,
-          formatValue: (v) => formatINR(v),
+          formatValue: (v) => formatExactINR(v),
         }}
         secondary={{
           label: "Leads",
@@ -360,12 +366,11 @@ export function OverviewTrendChart({
   return (
     <TrendChart
       data={data}
-      yAxisLabels={["₹6k", "₹12k", "₹18k", "₹24k"]}
       primary={{
         label: "Ad Spend (₹)",
         color: "#0f4c81",
         getValue: (d) => d.spend,
-        formatValue: (v) => formatINR(v),
+        formatValue: (v) => formatExactINR(v),
       }}
       secondary={{
         label: "Leads Generated",

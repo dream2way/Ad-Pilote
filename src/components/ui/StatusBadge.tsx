@@ -56,6 +56,7 @@ const AUTO_STATUS_MAP: Record<string, { variant: BadgeVariant; dot?: string }> =
   System: { variant: "slate" },
   "Awaiting Approval": { variant: "slate" },
   Draft: { variant: "slate" },
+  Hidden: { variant: "slate" },
   Invited: { variant: "blue" },
   Info: { variant: "blue" },
   Warning: { variant: "amber" },

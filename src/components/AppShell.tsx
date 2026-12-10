@@ -503,12 +503,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-label="Select Client"
                 className="h-8 appearance-none rounded-lg border border-slate-200 bg-white pr-7 pl-2.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
-                <option value="all">All Clients ({clients.length})</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
+                <option value="all">
+                  All Clients ({clients.filter((c) => !c.hidden).length})
+                </option>
+                {clients
+                  .filter((c) => !c.hidden)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
               </select>
               <ChevronDown className="pointer-events-none absolute top-2 right-2 h-3.5 w-3.5 text-slate-400" />
             </div>
@@ -525,13 +529,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   All Meta Accounts (
                   {
                     adAccounts.filter(
-                      (a) => selectedClientId === "all" || a.clientId === selectedClientId
+                      (a) =>
+                        !a.hidden &&
+                        (selectedClientId === "all" || a.clientId === selectedClientId)
                     ).length
                   }
                   )
                 </option>
                 {adAccounts
-                  .filter((a) => selectedClientId === "all" || a.clientId === selectedClientId)
+                  .filter(
+                    (a) =>
+                      !a.hidden &&
+                      (selectedClientId === "all" || a.clientId === selectedClientId)
+                  )
                   .map((acc) => (
                     <option key={acc.id} value={acc.id}>
                       {acc.name} ({acc.id})

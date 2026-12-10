@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Download, Mail } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
-import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
+import { calculateCpl, downloadCSV, formatExactINR, formatIndianNumber, roundCurrency } from "@/lib/format";
 
 function ReportPreviewContent() {
   const searchParams = useSearchParams();
@@ -22,15 +22,17 @@ function ReportPreviewContent() {
     ? campaigns.filter((c) => c.clientId === matchedClient.id)
     : campaigns;
 
-  const adSpend = matchedClient
-    ? matchedClient.totalSpend
-    : clients.reduce((sum, c) => sum + c.totalSpend, 0);
+  const adSpend = roundCurrency(
+    matchedClient
+      ? matchedClient.totalSpend
+      : clients.reduce((sum, c) => sum + c.totalSpend, 0)
+  );
   const leads = matchedClient
     ? matchedClient.totalLeads
     : clients.reduce((sum, c) => sum + c.totalLeads, 0);
   const cpl = matchedClient
     ? matchedClient.blendedCpl
-    : Math.round(adSpend / Math.max(leads, 1));
+    : calculateCpl(adSpend, leads);
   const roas = matchedClient ? matchedClient.roas : 4.2;
 
   const clientTitle = matchedClient?.name ?? selectedAgency;
@@ -123,7 +125,7 @@ function ReportPreviewContent() {
           <div className="rounded-lg border border-slate-100 bg-slate-50/70 p-3.5">
             <div className="text-[11px] font-medium text-slate-500">Ad Spend</div>
             <div className="mt-1 text-base font-bold tabular-nums text-slate-900">
-              {formatINR(adSpend)}
+              {formatExactINR(adSpend)}
             </div>
           </div>
           <div className="rounded-lg border border-slate-100 bg-slate-50/70 p-3.5">
@@ -135,7 +137,7 @@ function ReportPreviewContent() {
           <div className="rounded-lg border border-slate-100 bg-slate-50/70 p-3.5">
             <div className="text-[11px] font-medium text-slate-500">CPL</div>
             <div className="mt-1 text-base font-bold tabular-nums text-slate-900">
-              {formatINR(cpl)}
+              {cpl ? formatExactINR(cpl) : "—"}
             </div>
           </div>
           <div className="rounded-lg border border-slate-100 bg-slate-50/70 p-3.5">

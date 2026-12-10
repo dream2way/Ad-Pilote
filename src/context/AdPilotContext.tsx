@@ -5,19 +5,30 @@ import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { getFirebaseServices } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
 import {
+  buildLocalCampaignBlueprint,
+  buildLocalLiveReply,
+  buildWorkspaceAISnapshot,
+  generateLiveRecommendations,
+} from "@/lib/ai/engine";
+import { resolveDateWindow } from "@/lib/date-range";
+import {
   buildConnectedAssets,
   clearMetaSessionToken,
   fetchAllMetaAccountData,
   getEnvMetaAppId,
   getMetaSessionPages,
   getMetaSessionToken,
+  isMetaAuthError,
   saveMetaSessionPages,
   saveMetaSessionToken,
   updateMetaObjectOnGraph,
   type DiscoveredMetaAccount,
   type DiscoveredMetaPage,
+  type FullMetaSyncResult,
+  type MetaTokenInfo,
+  type PeriodSummaryMetrics,
 } from "@/lib/meta/client";
-import { formatINR } from "@/lib/format";
+import { calculateCpl, formatINR, roundCurrency } from "@/lib/format";
 import {
   INITIAL_AD_ACCOUNTS,
   INITIAL_AD_SETS,
@@ -42,6 +53,8 @@ import {
 import type {
   AdCreative,
   AdSet,
+  AiCampaignBlueprint,
+  AiCampaignBrief,
   AIChatThread,
   AIRecommendation,
   AppNotification,
@@ -49,6 +62,8 @@ import type {
   AutomationRule,
   Campaign,
   Client,
+  DailyMetricPoint,
+  DateRangeSelection,
   GeneratedReport,
   Lead,
   LeadFollowUp,
@@ -75,6 +90,11 @@ interface IntegrationSettings {
   instantLeadWebhook: boolean;
   webhookUrl: string;
   metaAppId?: string;
+  metaAccessToken?: string;
+  metaPages?: DiscoveredMetaPage[];
+  metaTokenConnectedAt?: string;
+  metaTokenExpiresAt?: number | null;
+  metaTokenType?: "system_user" | "user" | "unknown";
 }
 
 interface PersistedState {
@@ -100,6 +120,8 @@ interface PersistedState {
   scheduledReports: ScheduledReport[];
   integrationSettings: IntegrationSettings;
   appliedDiagnosticIds: string[];
+  dailyTrendsByAccount?: Record<string, DailyMetricPoint[]>;
+  prevPeriodSummaryByAccount?: Record<string, PeriodSummaryMetrics>;
 }
 
 const STORAGE_KEY = "adpilote_workspace_state_v1";
@@ -217,6 +239,9 @@ interface AdPilotContextValue extends PersistedState {
   setSelectedAccountId: (accountId: string) => void;
   dateRange: string;
   setDateRange: (range: string) => void;
+  dateRangeSelection: DateRangeSelection;
+  setDateRangeSelection: (selection: DateRangeSelection) => void;
+  syncingInsights: boolean;
   comparePrevPeriod: boolean;
   setComparePrevPeriod: (v: boolean) => void;
   theme: "light" | "dark";
@@ -239,15 +264,24 @@ interface AdPilotContextValue extends PersistedState {
   filteredAds: AdCreative[];
   filteredMediaAssets: MediaAsset[];
   filteredLeads: Lead[];
+  dailyTrendPoints: DailyMetricPoint[];
+  prevPeriodSummary: PeriodSummaryMetrics | null;
   unreadNotificationsCount: number;
   pendingApprovalsCount: number;
 
   // Mutations
   addClient: (client: Omit<Client, "id" | "activeSince" | "adAccountsCount" | "totalSpend" | "totalLeads" | "blendedCpl" | "roas" | "status">) => Client;
   updateClientNotes: (clientId: string, notes: string) => void;
-  syncAdAccount: (accountId: string) => void;
+  toggleClientHidden: (clientId: string) => void;
+  deleteClient: (clientId: string) => void;
+  syncAdAccount: (
+    accountId: string,
+    options?: { silent?: boolean; dateRange?: DateRangeSelection }
+  ) => void;
   reconnectAdAccount: (accountId: string) => void;
   disconnectAdAccount: (accountId: string) => void;
+  toggleAdAccountHidden: (accountId: string) => void;
+  deleteAdAccount: (accountId: string) => void;
   connectMetaAccount: (payload: {
     businessPortfolio: string;
     facebookPage: string;
@@ -260,7 +294,16 @@ interface AdPilotContextValue extends PersistedState {
     pages: DiscoveredMetaPage[];
     clientId?: string;
     accessToken?: string;
+    tokenInfo?: MetaTokenInfo | null;
+    rememberToken?: boolean;
   }) => Promise<void>;
+  saveMetaConnection: (payload: {
+    accessToken: string;
+    pages: DiscoveredMetaPage[];
+    tokenInfo?: MetaTokenInfo | null;
+    rememberToken?: boolean;
+  }) => void;
+  clearMetaConnection: () => void;
   updateIntegrationSettings: (patch: Partial<IntegrationSettings>) => void;
   addCampaign: (campaign: Omit<Campaign, "id" | "spent" | "results" | "cpl" | "roas" | "frequency" | "cpm" | "cpc" | "ctr" | "impressions" | "reach" | "clicks">) => Campaign;
   updateCampaign: (id: string, patch: Partial<Campaign>) => void;
@@ -296,9 +339,22 @@ interface AdPilotContextValue extends PersistedState {
   completeFollowUp: (followUpId: string) => void;
   rescheduleFollowUp: (followUpId: string, newDate: string) => void;
   addAiThread: (title?: string) => AIChatThread;
-  sendAiMessage: (threadId: string, prompt: string) => void;
+  deleteAiThread: (threadId: string) => void;
+  deleteAiMessage: (threadId: string, messageId: string) => void;
+  sendAiMessage: (threadId: string | undefined, prompt: string) => Promise<string>;
+  generateAiCampaignBlueprint: (
+    brief: AiCampaignBrief,
+    mediaFrames?: Array<{ mimeType: string; data: string }>,
+    extraNotes?: string
+  ) => Promise<AiCampaignBlueprint>;
+  getActiveMetaCredentials: () => { accessToken: string | null; pages: DiscoveredMetaPage[] };
+  aiResponding: boolean;
   applyAiThreadRecommendation: (threadId: string, messageId: string) => void;
-  applyDiagnosticFix: (campaignId: string, campaignName: string) => void;
+  applyDiagnosticFix: (
+    campaignId: string,
+    campaignName: string,
+    fix?: { actionType?: "pause" | "reduce_budget" | "scale_budget" | "inspect"; suggestedDailyBudget?: number }
+  ) => void;
   inviteTeamMember: (member: { name: string; email: string; role: TeamMember["role"]; assignedClients: string[] }) => TeamMember;
   updateTeamMemberRole: (id: string, role: TeamMember["role"], assignedClients?: string[]) => void;
   removeTeamMember: (id: string) => void;
@@ -376,6 +432,12 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       if (cached) {
         const parsed = JSON.parse(cached) as Partial<PersistedState>;
         clientState = { ...getInitialPersistedState(), ...parsed };
+        if (clientState.integrationSettings?.metaAccessToken) {
+          saveMetaSessionToken(clientState.integrationSettings.metaAccessToken, user.uid);
+        }
+        if (clientState.integrationSettings?.metaPages?.length) {
+          saveMetaSessionPages(clientState.integrationSettings.metaPages, user.uid);
+        }
       } else {
         clientState = getInitialPersistedState();
       }
@@ -405,6 +467,12 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
               selectedAgency: data.state.selectedAgency ?? data.selectedAgency ?? "AdPilot Workspace",
             };
             clientState = merged;
+            if (merged.integrationSettings?.metaAccessToken) {
+              saveMetaSessionToken(merged.integrationSettings.metaAccessToken, user.uid);
+            }
+            if (merged.integrationSettings?.metaPages?.length) {
+              saveMetaSessionPages(merged.integrationSettings.metaPages, user.uid);
+            }
             try {
               window.localStorage.setItem(uidKey, JSON.stringify(merged));
             } catch {
@@ -456,7 +524,31 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const [selectedClientId, setSelectedClientId] = useState("all");
   const [selectedAccountId, setSelectedAccountId] = useState("all");
-  const [dateRange, setDateRange] = useState("Last 30 Days (Nov 2 – Dec 1)");
+  const [dateRangeSelection, setDateRangeSelectionState] = useState<DateRangeSelection>({
+    preset: "last_30d",
+  });
+  const dateRange = useMemo(
+    () => resolveDateWindow(dateRangeSelection).label,
+    [dateRangeSelection]
+  );
+  const setDateRange = (label: string) => {
+    const lower = label.toLowerCase();
+    const preset: DateRangeSelection["preset"] = lower.includes("7")
+      ? "last_7d"
+      : lower.includes("14")
+        ? "last_14d"
+        : lower.includes("90")
+          ? "last_90d"
+          : lower.includes("this month")
+            ? "this_month"
+            : lower.includes("last month")
+              ? "last_month"
+              : "last_30d";
+    setDateRangeSelection({ preset });
+  };
+  const [activeSyncCount, setActiveSyncCount] = useState(0);
+  const syncingInsights = activeSyncCount > 0;
+  const [aiResponding, setAiResponding] = useState(false);
   const [comparePrevPeriod, setComparePrevPeriod] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -517,53 +609,163 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     showToast("Workspace reset", "All local workspace records were cleared.");
   };
 
+  const hiddenClientIds = useMemo(
+    () => new Set(state.clients.filter((c) => c.hidden).map((c) => c.id)),
+    [state.clients]
+  );
+
+  const hiddenAccountIds = useMemo(
+    () => new Set(state.adAccounts.filter((a) => a.hidden).map((a) => a.id)),
+    [state.adAccounts]
+  );
+
   const filteredAccounts = useMemo(() => {
     return state.adAccounts.filter((acc) => {
+      if (selectedClientId === "all" && hiddenClientIds.has(acc.clientId)) return false;
       if (selectedClientId !== "all" && acc.clientId !== selectedClientId) return false;
+      if (selectedAccountId === "all" && hiddenAccountIds.has(acc.id)) return false;
       if (selectedAccountId !== "all" && acc.id !== selectedAccountId) return false;
       return true;
     });
-  }, [state.adAccounts, selectedClientId, selectedAccountId]);
+  }, [state.adAccounts, hiddenClientIds, hiddenAccountIds, selectedClientId, selectedAccountId]);
 
   const filteredCampaigns = useMemo(() => {
     return state.campaigns.filter((c) => {
+      if (selectedClientId === "all" && hiddenClientIds.has(c.clientId)) return false;
       if (selectedClientId !== "all" && c.clientId !== selectedClientId) return false;
+      if (selectedAccountId === "all" && hiddenAccountIds.has(c.adAccountId)) return false;
       if (selectedAccountId !== "all" && c.adAccountId !== selectedAccountId) return false;
       return true;
     });
-  }, [state.campaigns, selectedClientId, selectedAccountId]);
+  }, [state.campaigns, hiddenClientIds, hiddenAccountIds, selectedClientId, selectedAccountId]);
 
   const filteredAdSets = useMemo(() => {
     const allowedCampaignIds = new Set(filteredCampaigns.map((c) => c.id));
     return state.adSets.filter((a) => {
+      if (selectedClientId === "all" && hiddenClientIds.has(a.clientId)) return false;
       if (selectedClientId !== "all" && a.clientId !== selectedClientId) return false;
       if (selectedAccountId !== "all" && !allowedCampaignIds.has(a.campaignId)) return false;
       return true;
     });
-  }, [state.adSets, filteredCampaigns, selectedClientId, selectedAccountId]);
+  }, [state.adSets, filteredCampaigns, hiddenClientIds, selectedClientId, selectedAccountId]);
 
   const filteredAds = useMemo(() => {
     const allowedCampaignIds = new Set(filteredCampaigns.map((c) => c.id));
     return state.ads.filter((ad) => {
+      if (selectedClientId === "all" && hiddenClientIds.has(ad.clientId)) return false;
       if (selectedClientId !== "all" && ad.clientId !== selectedClientId) return false;
       if (selectedAccountId !== "all" && !allowedCampaignIds.has(ad.campaignId)) return false;
       return true;
     });
-  }, [state.ads, filteredCampaigns, selectedClientId, selectedAccountId]);
+  }, [state.ads, filteredCampaigns, hiddenClientIds, selectedClientId, selectedAccountId]);
 
   const filteredMediaAssets = useMemo(() => {
     return state.mediaAssets.filter((asset) => {
+      if (selectedClientId === "all" && hiddenClientIds.has(asset.clientId)) return false;
       if (selectedClientId !== "all" && asset.clientId !== selectedClientId) return false;
       return true;
     });
-  }, [state.mediaAssets, selectedClientId]);
+  }, [state.mediaAssets, hiddenClientIds, selectedClientId]);
 
   const filteredLeads = useMemo(() => {
     return state.leads.filter((lead) => {
+      if (selectedClientId === "all" && hiddenClientIds.has(lead.clientId)) return false;
       if (selectedClientId !== "all" && lead.clientId !== selectedClientId) return false;
       return true;
     });
-  }, [state.leads, selectedClientId]);
+  }, [state.leads, hiddenClientIds, selectedClientId]);
+
+  const dailyTrendPoints = useMemo<DailyMetricPoint[]>(() => {
+    const map = state.dailyTrendsByAccount ?? {};
+    const byKey = new Map<
+      string,
+      {
+        isoDate: string;
+        date: string;
+        spend: number;
+        leads: number;
+        reach: number;
+        impressions: number;
+        weightedRoasSum: number;
+      }
+    >();
+
+    for (const acc of filteredAccounts) {
+      const pts = map[acc.id];
+      if (!pts?.length) continue;
+      for (const pt of pts) {
+        const key = pt.isoDate || pt.date;
+        const existing = byKey.get(key);
+        if (!existing) {
+          byKey.set(key, {
+            isoDate: pt.isoDate || "",
+            date: pt.date,
+            spend: pt.spend,
+            leads: pt.leads,
+            reach: pt.reach,
+            impressions: pt.impressions,
+            weightedRoasSum: pt.roas * pt.spend,
+          });
+        } else {
+          existing.spend = roundCurrency(existing.spend + pt.spend);
+          existing.leads += pt.leads;
+          existing.reach += pt.reach;
+          existing.impressions += pt.impressions;
+          existing.weightedRoasSum += pt.roas * pt.spend;
+        }
+      }
+    }
+
+    return [...byKey.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, row]) => ({
+        isoDate: row.isoDate || undefined,
+        date: row.date,
+        spend: roundCurrency(row.spend),
+        leads: row.leads,
+        cpl: calculateCpl(row.spend, row.leads),
+        roas:
+          row.spend > 0 && row.weightedRoasSum > 0
+            ? Math.round((row.weightedRoasSum / row.spend) * 10) / 10
+            : 0,
+        reach: row.reach,
+        impressions: row.impressions,
+      }));
+  }, [filteredAccounts, state.dailyTrendsByAccount]);
+
+  const prevPeriodSummary = useMemo<PeriodSummaryMetrics | null>(() => {
+    const map = state.prevPeriodSummaryByAccount ?? {};
+    let hasAny = false;
+    let spend = 0;
+    let leads = 0;
+    let impressions = 0;
+    let reach = 0;
+    let clicks = 0;
+    let weightedRoasSum = 0;
+
+    for (const acc of filteredAccounts) {
+      const summary = map[acc.id];
+      if (!summary) continue;
+      hasAny = true;
+      spend = roundCurrency(spend + summary.spend);
+      leads += summary.leads;
+      impressions += summary.impressions;
+      reach += summary.reach;
+      clicks += summary.clicks;
+      weightedRoasSum += summary.roas * summary.spend;
+    }
+
+    if (!hasAny) return null;
+    return {
+      spend,
+      leads,
+      cpl: calculateCpl(spend, leads),
+      impressions,
+      reach,
+      clicks,
+      roas: spend > 0 && weightedRoasSum > 0 ? Math.round((weightedRoasSum / spend) * 10) / 10 : 0,
+    };
+  }, [filteredAccounts, state.prevPeriodSummaryByAccount]);
 
   const unreadNotificationsCount = useMemo(
     () => state.notifications.filter((n) => !n.read).length,
@@ -618,10 +820,88 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     showToast("Workspace notes updated");
   };
 
-  const syncAdAccount = (accountId: string) => {
+  const toggleClientHidden = (clientId: string) => {
+    const target = state.clients.find((c) => c.id === clientId);
+    if (!target) return;
+    const nextHidden = !target.hidden;
+    if (nextHidden && selectedClientId === clientId) {
+      setSelectedClientId("all");
+      setSelectedAccountId("all");
+    }
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) => (c.id === clientId ? { ...c, hidden: nextHidden } : c)),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Workspace User",
+          event: `${nextHidden ? "Hid" : "Unhid"} client workspace: ${target.name}`,
+          ipAddress: "—",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast(
+      nextHidden ? "Client hidden" : "Client unhidden",
+      nextHidden
+        ? `${target.name} is hidden from active views. Use the Hidden filter on Clients to unhide anytime.`
+        : `${target.name} is visible in your active workspace again.`
+    );
+  };
+
+  const deleteClient = (clientId: string) => {
+    const target = state.clients.find((c) => c.id === clientId);
+    if (!target) return;
+    if (selectedClientId === clientId) {
+      setSelectedClientId("all");
+      setSelectedAccountId("all");
+    }
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.filter((c) => c.id !== clientId),
+      adAccounts: prev.adAccounts.filter((a) => a.clientId !== clientId),
+      campaigns: prev.campaigns.filter((c) => c.clientId !== clientId),
+      adSets: prev.adSets.filter((a) => a.clientId !== clientId),
+      ads: prev.ads.filter((a) => a.clientId !== clientId),
+      mediaAssets: prev.mediaAssets.filter((m) => m.clientId !== clientId),
+      recommendations: prev.recommendations.filter((r) => r.clientId !== clientId),
+      leads: prev.leads.filter((l) => l.clientId !== clientId),
+      reports: prev.reports.filter((r) => r.clientId !== clientId),
+      scheduledReports: prev.scheduledReports.filter((r) => r.clientId !== clientId),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Workspace User",
+          event: `Deleted client workspace: ${target.name} (${clientId})`,
+          ipAddress: "—",
+          severity: "Warning",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Client deleted", `${target.name} and its workspace records were removed.`, "warning");
+  };
+
+  const getActiveMetaToken = () =>
+    state.integrationSettings.metaAccessToken?.trim() || getMetaSessionToken(user?.uid);
+
+  const getActiveMetaPages = () =>
+    state.integrationSettings.metaPages && state.integrationSettings.metaPages.length > 0
+      ? state.integrationSettings.metaPages
+      : getMetaSessionPages(user?.uid);
+
+  const syncAdAccount = (
+    accountId: string,
+    options?: { silent?: boolean; dateRange?: DateRangeSelection }
+  ) => {
+    const silent = options?.silent === true;
+    const activeRange = options?.dateRange ?? dateRangeSelection;
     const existingAccount = state.adAccounts.find((a) => a.id === accountId);
-    const sessionToken = getMetaSessionToken(user?.uid);
-    const sessionPages = getMetaSessionPages(user?.uid);
+    const sessionToken = getActiveMetaToken();
+    const sessionPages = getActiveMetaPages();
 
     const markAuthExpired = (message: string) => {
       clearMetaSessionToken(user?.uid);
@@ -630,11 +910,18 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         adAccounts: prev.adAccounts.map((acc) =>
           acc.id === accountId ? { ...acc, permissionStatus: "Auth Expired" } : acc
         ),
+        integrationSettings: {
+          ...prev.integrationSettings,
+          metaAccessToken: undefined,
+          metaTokenExpiresAt: undefined,
+          metaTokenType: undefined,
+        },
       }));
-      showToast("Meta sync requires reconnect", message, "warning");
+      showToast("Meta token expired", message, "warning");
     };
 
     if (sessionToken && existingAccount) {
+      setActiveSyncCount((c) => c + 1);
       void (async () => {
         try {
           const synced = await fetchAllMetaAccountData(
@@ -642,9 +929,12 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             existingAccount.clientId,
             existingAccount.clientName,
             sessionPages,
-            sessionToken
+            sessionToken,
+            activeRange
           );
-          const totalSpend = synced.campaigns.reduce((sum, c) => sum + c.spent, 0);
+          const totalSpend = roundCurrency(
+            synced.campaigns.reduce((sum, c) => sum + c.spent, 0)
+          );
           const totalLeads = synced.campaigns.reduce((sum, c) => sum + c.results, 0);
           setState((prev) => ({
             ...prev,
@@ -654,8 +944,19 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                     ...acc,
                     lastSync: "Just now",
                     permissionStatus: "Healthy",
-                    spend30d: totalSpend > 0 ? totalSpend : acc.spend30d,
+                    spend30d: totalSpend,
                     activeCampaigns: synced.campaigns.filter((c) => c.status === "Active").length,
+                    ...(synced.accountFunds
+                      ? {
+                          adsFund: synced.accountFunds.adsFund,
+                          balance: synced.accountFunds.balance,
+                          isPrepayAccount: synced.accountFunds.isPrepayAccount,
+                          fundingSourceDisplay: synced.accountFunds.fundingSourceDisplay,
+                          accountStatusCode: synced.accountFunds.accountStatusCode,
+                          monthlySpendCap:
+                            synced.accountFunds.monthlySpendCap ?? acc.monthlySpendCap,
+                        }
+                      : {}),
                   }
                 : acc
             ),
@@ -664,6 +965,16 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             ads: mergeById(synced.ads, prev.ads),
             mediaAssets: mergeById(synced.mediaAssets, prev.mediaAssets),
             leads: mergeById(synced.leads, prev.leads),
+            dailyTrendsByAccount: {
+              ...(prev.dailyTrendsByAccount ?? {}),
+              [accountId]: synced.dailyTrend,
+            },
+            prevPeriodSummaryByAccount: synced.prevPeriodSummary
+              ? {
+                  ...(prev.prevPeriodSummaryByAccount ?? {}),
+                  [accountId]: synced.prevPeriodSummary,
+                }
+              : prev.prevPeriodSummaryByAccount,
             clients: prev.clients.map((c) =>
               c.id === existingAccount.clientId
                 ? {
@@ -672,7 +983,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                     totalLeads: totalLeads > 0 ? totalLeads : c.totalLeads,
                     blendedCpl:
                       totalLeads > 0 && totalSpend > 0
-                        ? Math.round(totalSpend / totalLeads)
+                        ? calculateCpl(totalSpend, totalLeads)
                         : c.blendedCpl,
                   }
                 : c
@@ -689,14 +1000,28 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
               ...prev.securityLogs,
             ],
           }));
-          showToast(
-            "Full Meta Sync Complete",
-            `${synced.campaigns.length} campaigns · ${synced.adSets.length} ad sets · ${synced.ads.length} ads · ${synced.mediaAssets.length} media · ${synced.leads.length} leads.`
-          );
+          if (!silent) {
+            showToast(
+              "Full Meta Sync Complete",
+              `${synced.campaigns.length} campaigns · ${synced.adSets.length} ad sets · ${synced.ads.length} ads · ${synced.dailyTrend.length} daily points.`
+            );
+          }
         } catch (err) {
-          markAuthExpired(
-            err instanceof Error ? err.message : "Reconnect via Integrations to refresh token."
-          );
+          if (isMetaAuthError(err)) {
+            markAuthExpired(
+              err instanceof Error
+                ? err.message
+                : "Meta access token expired. Connect a permanent System User Token under Integrations."
+            );
+          } else if (!silent) {
+            showToast(
+              "Meta sync failed",
+              err instanceof Error ? err.message : "Temporary error syncing with Meta Graph API.",
+              "warning"
+            );
+          }
+        } finally {
+          setActiveSyncCount((c) => Math.max(0, c - 1));
         }
       })();
       return;
@@ -704,7 +1029,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
     if (existingAccount && !INITIAL_AD_ACCOUNTS.some((a) => a.id === accountId)) {
       markAuthExpired(
-        "No active Meta token in this browser session. Click Reconnect to refresh it."
+        "No saved Meta token found. Connect once with a permanent System User Token under Integrations."
       );
       return;
     }
@@ -729,7 +1054,93 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     showToast("Meta Ad Account synced", `Updated sync timestamp for ${accountId}.`);
   };
 
+  const setDateRangeSelection = (next: DateRangeSelection) => {
+    setDateRangeSelectionState(next);
+    const token = getActiveMetaToken();
+    if (!token) return;
+    const realAccounts = state.adAccounts.filter(
+      (acc) =>
+        !acc.hidden &&
+        !INITIAL_AD_ACCOUNTS.some((init) => init.id === acc.id) &&
+        acc.permissionStatus !== "Auth Expired"
+    );
+    for (const acc of realAccounts) {
+      syncAdAccount(acc.id, { silent: true, dateRange: next });
+    }
+  };
+
+  const autoSyncRunnerRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    autoSyncRunnerRef.current = () => {
+      if (!state.integrationSettings.autoSyncInsights) return;
+      const token =
+        state.integrationSettings.metaAccessToken?.trim() || getMetaSessionToken(user?.uid);
+      if (!token) return;
+
+      const realAccounts = state.adAccounts.filter(
+        (acc) => !acc.hidden && !INITIAL_AD_ACCOUNTS.some((init) => init.id === acc.id)
+      );
+      if (realAccounts.length === 0) return;
+
+      const stampKey = user?.uid
+        ? `adpilote_last_autosync_${user.uid}`
+        : "adpilote_last_autosync";
+      const now = Date.now();
+      const fifteenMinutesMs = 15 * 60 * 1000;
+      try {
+        const lastRaw = window.localStorage.getItem(stampKey);
+        const lastTs = lastRaw ? Number(lastRaw) : 0;
+        if (Number.isFinite(lastTs) && now - lastTs < fifteenMinutesMs) {
+          return;
+        }
+        window.localStorage.setItem(stampKey, String(now));
+      } catch {
+        // Ignore storage errors
+      }
+
+      for (const acc of realAccounts) {
+        syncAdAccount(acc.id, { silent: true, dateRange: dateRangeSelection });
+      }
+    };
+  });
+
+  useEffect(() => {
+    if (!state.integrationSettings.autoSyncInsights) return;
+    if (!state.integrationSettings.metaAccessToken?.trim()) return;
+
+    const initialTimer = setTimeout(() => {
+      autoSyncRunnerRef.current();
+    }, 1500);
+
+    const intervalId = setInterval(() => {
+      autoSyncRunnerRef.current();
+    }, 15 * 60 * 1000);
+
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(intervalId);
+    };
+  }, [
+    state.integrationSettings.autoSyncInsights,
+    state.integrationSettings.metaAccessToken,
+    user?.uid,
+  ]);
+
   const reconnectAdAccount = (accountId: string) => {
+    const activeToken = getActiveMetaToken();
+    if (activeToken) {
+      syncAdAccount(accountId);
+      return;
+    }
+    if (!INITIAL_AD_ACCOUNTS.some((a) => a.id === accountId)) {
+      showToast(
+        "Meta reconnect required",
+        "Open Integrations → Connect Meta Account to save a permanent System User Token.",
+        "warning"
+      );
+      return;
+    }
     setState((prev) => ({
       ...prev,
       adAccounts: prev.adAccounts.map((acc) =>
@@ -771,6 +1182,90 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       ],
     }));
     showToast("Ad Account disconnected", `OAuth token revoked for ${accountId}.`, "warning");
+  };
+
+  const toggleAdAccountHidden = (accountId: string) => {
+    const target = state.adAccounts.find((a) => a.id === accountId);
+    if (!target) return;
+    const nextHidden = !target.hidden;
+    if (nextHidden && selectedAccountId === accountId) {
+      setSelectedAccountId("all");
+    }
+    setState((prev) => ({
+      ...prev,
+      adAccounts: prev.adAccounts.map((acc) =>
+        acc.id === accountId ? { ...acc, hidden: nextHidden } : acc
+      ),
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Workspace User",
+          event: `${nextHidden ? "Hid" : "Unhid"} Meta ad account: ${target.name} (${accountId})`,
+          ipAddress: "—",
+          severity: "Info",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast(
+      nextHidden ? "Ad Account hidden" : "Ad Account unhidden",
+      nextHidden
+        ? `${target.name} is hidden from active views. Use the Hidden tab on Ad Accounts to unhide anytime.`
+        : `${target.name} is visible in your active workspace again.`
+    );
+  };
+
+  const deleteAdAccount = (accountId: string) => {
+    const target = state.adAccounts.find((a) => a.id === accountId);
+    if (!target) return;
+    if (selectedAccountId === accountId) {
+      setSelectedAccountId("all");
+    }
+    setState((prev) => {
+      const removedCampaignIds = new Set(
+        prev.campaigns.filter((c) => c.adAccountId === accountId).map((c) => c.id)
+      );
+      const remainingCampaigns = prev.campaigns.filter((c) => c.adAccountId !== accountId);
+      const nextTrends = { ...(prev.dailyTrendsByAccount ?? {}) };
+      delete nextTrends[accountId];
+      const nextPrevSummary = { ...(prev.prevPeriodSummaryByAccount ?? {}) };
+      delete nextPrevSummary[accountId];
+
+      return {
+        ...prev,
+        adAccounts: prev.adAccounts.filter((a) => a.id !== accountId),
+        campaigns: remainingCampaigns,
+        adSets: prev.adSets.filter((s) => !removedCampaignIds.has(s.campaignId)),
+        ads: prev.ads.filter((ad) => !removedCampaignIds.has(ad.campaignId)),
+        recommendations: prev.recommendations.filter(
+          (r) => !r.campaignId || !removedCampaignIds.has(r.campaignId)
+        ),
+        dailyTrendsByAccount: nextTrends,
+        prevPeriodSummaryByAccount: nextPrevSummary,
+        clients: prev.clients.map((c) =>
+          c.id === target.clientId
+            ? { ...c, adAccountsCount: Math.max(0, c.adAccountsCount - 1) }
+            : c
+        ),
+        securityLogs: [
+          {
+            id: `sec-${Date.now()}`,
+            timestamp: "Just now",
+            actor: "Workspace User",
+            event: `Deleted Meta ad account: ${target.name} (${accountId})`,
+            ipAddress: "—",
+            severity: "Warning",
+          },
+          ...prev.securityLogs,
+        ],
+      };
+    });
+    showToast(
+      "Ad Account deleted",
+      `${target.name} (${accountId}) and its linked campaigns were removed.`,
+      "warning"
+    );
   };
 
   const connectMetaAccount: AdPilotContextValue["connectMetaAccount"] = ({
@@ -843,11 +1338,66 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const saveMetaConnection: AdPilotContextValue["saveMetaConnection"] = ({
+    accessToken,
+    pages,
+    tokenInfo,
+    rememberToken = true,
+  }) => {
+    const cleanedToken = accessToken.trim();
+    if (!cleanedToken) return;
+    saveMetaSessionToken(cleanedToken, user?.uid);
+    saveMetaSessionPages(pages, user?.uid);
+
+    if (rememberToken) {
+      setState((prev) => ({
+        ...prev,
+        integrationSettings: {
+          ...prev.integrationSettings,
+          metaAccessToken: cleanedToken,
+          metaPages: pages,
+          metaTokenConnectedAt: new Date().toISOString(),
+          metaTokenExpiresAt: tokenInfo?.expiresAt ?? null,
+          metaTokenType: tokenInfo?.type ?? "unknown",
+        },
+      }));
+    }
+  };
+
+  const clearMetaConnection = () => {
+    clearMetaSessionToken(user?.uid);
+    setState((prev) => ({
+      ...prev,
+      integrationSettings: {
+        ...prev.integrationSettings,
+        metaAccessToken: undefined,
+        metaPages: undefined,
+        metaTokenConnectedAt: undefined,
+        metaTokenExpiresAt: undefined,
+        metaTokenType: undefined,
+      },
+      securityLogs: [
+        {
+          id: `sec-${Date.now()}`,
+          timestamp: "Just now",
+          actor: "Workspace User",
+          event: "Cleared saved Meta Access Token from workspace",
+          ipAddress: "—",
+          severity: "Warning",
+        },
+        ...prev.securityLogs,
+      ],
+    }));
+    showToast("Saved Meta token cleared", "You can connect a new Meta token anytime.", "warning");
+  };
+
   const importMetaAdAccount: AdPilotContextValue["importMetaAdAccount"] = async ({
     account,
     pages,
     clientId,
     accessToken,
+    tokenInfo,
+    rememberToken = true,
   }) => {
     if (accessToken) {
       saveMetaSessionToken(accessToken, user?.uid);
@@ -858,12 +1408,15 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     const resolvedClientId = matchedClient?.id ?? (clientId || "default");
     const resolvedClientName = matchedClient?.name ?? "Default Workspace";
 
-    let synced = {
-      campaigns: [] as Campaign[],
-      adSets: [] as AdSet[],
-      ads: [] as AdCreative[],
-      mediaAssets: [] as MediaAsset[],
-      leads: [] as Lead[],
+    let synced: FullMetaSyncResult = {
+      campaigns: [],
+      adSets: [],
+      ads: [],
+      mediaAssets: [],
+      leads: [],
+      dailyTrend: [],
+      prevPeriodSummary: null,
+      accountFunds: null,
     };
 
     if (accessToken) {
@@ -873,17 +1426,19 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           resolvedClientId,
           resolvedClientName,
           pages,
-          accessToken
+          accessToken,
+          dateRangeSelection
         );
       } catch {
         // Still connect the ad account even if Graph sub-collections are empty/restricted
       }
     }
 
-    const totalSpend =
+    const totalSpend = roundCurrency(
       synced.campaigns.length > 0
         ? synced.campaigns.reduce((sum, c) => sum + c.spent, 0)
-        : account.spend30d;
+        : account.spend30d
+    );
     const totalResults = synced.campaigns.reduce((sum, c) => sum + c.results, 0);
 
     const newAccount: MetaAdAccount = {
@@ -896,10 +1451,16 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       timezone: account.timezone,
       lastSync: "Just now",
       permissionStatus: "Healthy",
-      monthlySpendCap: account.monthlySpendCap,
+      monthlySpendCap: synced.accountFunds?.monthlySpendCap ?? account.monthlySpendCap,
       spend30d: totalSpend,
       activeCampaigns: synced.campaigns.filter((c) => c.status === "Active").length,
       assets: buildConnectedAssets(pages),
+      adsFund: synced.accountFunds?.adsFund ?? account.adsFund,
+      balance: synced.accountFunds?.balance ?? account.balance,
+      isPrepayAccount: synced.accountFunds?.isPrepayAccount ?? account.isPrepayAccount,
+      fundingSourceDisplay:
+        synced.accountFunds?.fundingSourceDisplay ?? account.fundingSourceDisplay,
+      accountStatusCode: synced.accountFunds?.accountStatusCode ?? account.accountStatusCode,
     };
 
     setState((prev) => {
@@ -916,6 +1477,27 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         ads: mergeById(synced.ads, prev.ads),
         mediaAssets: mergeById(synced.mediaAssets, prev.mediaAssets),
         leads: mergeById(synced.leads, prev.leads),
+        dailyTrendsByAccount: {
+          ...(prev.dailyTrendsByAccount ?? {}),
+          [newAccount.id]: synced.dailyTrend,
+        },
+        prevPeriodSummaryByAccount: synced.prevPeriodSummary
+          ? {
+              ...(prev.prevPeriodSummaryByAccount ?? {}),
+              [newAccount.id]: synced.prevPeriodSummary,
+            }
+          : prev.prevPeriodSummaryByAccount,
+        integrationSettings:
+          accessToken && rememberToken
+            ? {
+                ...prev.integrationSettings,
+                metaAccessToken: accessToken,
+                metaPages: pages,
+                metaTokenConnectedAt: new Date().toISOString(),
+                metaTokenExpiresAt: tokenInfo?.expiresAt ?? prev.integrationSettings.metaTokenExpiresAt ?? null,
+                metaTokenType: tokenInfo?.type ?? prev.integrationSettings.metaTokenType ?? "unknown",
+              }
+            : prev.integrationSettings,
         clients: prev.clients.map((c) =>
           c.id === resolvedClientId
             ? {
@@ -925,7 +1507,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                 totalLeads: totalResults > 0 ? totalResults : c.totalLeads,
                 blendedCpl:
                   totalResults > 0 && totalSpend > 0
-                    ? Math.round(totalSpend / totalResults)
+                    ? calculateCpl(totalSpend, totalResults)
                     : c.blendedCpl,
               }
             : c
@@ -990,7 +1572,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const updateCampaign = (id: string, patch: Partial<Campaign>) => {
     const existing = state.campaigns.find((c) => c.id === id);
-    const token = getMetaSessionToken(user?.uid);
+    const token = getActiveMetaToken();
     if (token && /^\d+$/.test(id)) {
       void updateMetaObjectOnGraph(
         id,
@@ -1025,7 +1607,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   const toggleCampaignStatus = (id: string) => {
     const existing = state.campaigns.find((c) => c.id === id);
     const nextStatus: Campaign["status"] = existing?.status === "Active" ? "Paused" : "Active";
-    const token = getMetaSessionToken(user?.uid);
+    const token = getActiveMetaToken();
     if (token && /^\d+$/.test(id)) {
       void updateMetaObjectOnGraph(id, { status: nextStatus }, token).catch((err) => {
         showToast(
@@ -1122,7 +1704,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const updateAdSet = (id: string, patch: Partial<AdSet>) => {
     const existing = state.adSets.find((s) => s.id === id);
-    const token = getMetaSessionToken(user?.uid);
+    const token = getActiveMetaToken();
     if (token && /^\d+$/.test(id)) {
       void updateMetaObjectOnGraph(
         id,
@@ -1157,7 +1739,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   const toggleAdSetStatus = (id: string) => {
     const existing = state.adSets.find((s) => s.id === id);
     const nextStatus: AdSet["status"] = existing?.status === "Active" ? "Paused" : "Active";
-    const token = getMetaSessionToken(user?.uid);
+    const token = getActiveMetaToken();
     if (token && /^\d+$/.test(id)) {
       void updateMetaObjectOnGraph(id, { status: nextStatus }, token).catch((err) => {
         showToast(
@@ -1302,22 +1884,58 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     showToast("Asset deleted", `${existing.filename} removed from Media Library.`);
   };
 
+  const executeCampaignAiAction = (
+    campaignId: string | undefined,
+    actionType: "update_budget" | "pause_campaign" | "resume_campaign" | undefined,
+    suggestedDailyBudget?: number
+  ): { appliedMeta: boolean; patch?: Partial<Campaign> } => {
+    if (!campaignId || !actionType) return { appliedMeta: false };
+    const patch: Partial<Campaign> = {};
+    if (actionType === "pause_campaign") patch.status = "Paused";
+    if (actionType === "resume_campaign") patch.status = "Active";
+    if (actionType === "update_budget" && suggestedDailyBudget && suggestedDailyBudget > 0) {
+      patch.dailyBudget = suggestedDailyBudget;
+    }
+    if (Object.keys(patch).length === 0) return { appliedMeta: false };
+
+    const token = getActiveMetaToken();
+    const isRealMetaId = Boolean(token && /^\d+$/.test(campaignId));
+    if (isRealMetaId && token) {
+      void updateMetaObjectOnGraph(
+        campaignId,
+        { status: patch.status, dailyBudgetMajor: patch.dailyBudget },
+        token
+      ).catch((err) => {
+        showToast(
+          "Meta Ads update warning",
+          err instanceof Error ? err.message : "Could not sync AI change to Meta Ads Manager.",
+          "warning"
+        );
+      });
+    }
+    return { appliedMeta: isRealMetaId, patch };
+  };
+
   const applyRecommendation = (id: string) => {
     const rec = state.recommendations.find((r) => r.id === id);
+    const { patch } = executeCampaignAiAction(
+      rec?.campaignId,
+      rec?.actionType && rec.actionType !== "review" ? rec.actionType : undefined,
+      rec?.suggestedDailyBudget
+    );
+
     setState((prev) => ({
       ...prev,
       recommendations: prev.recommendations.map((r) =>
         r.id === id ? { ...r, status: "Applied" } : r
       ),
-      campaigns: prev.campaigns.map((c) => {
-        if (rec?.campaignId === "cmp_90124" && c.id === "cmp_90124") {
-          return { ...c, dailyBudget: 6325 };
-        }
-        return c;
-      }),
+      campaigns:
+        patch && rec?.campaignId
+          ? prev.campaigns.map((c) => (c.id === rec.campaignId ? { ...c, ...patch } : c))
+          : prev.campaigns,
       appliedDiagnosticIds:
-        rec?.campaignId === "cmp_90188" && !prev.appliedDiagnosticIds.includes("cmp_90188")
-          ? [...prev.appliedDiagnosticIds, "cmp_90188"]
+        rec?.campaignId && !prev.appliedDiagnosticIds.includes(rec.campaignId)
+          ? [...prev.appliedDiagnosticIds, rec.campaignId]
           : prev.appliedDiagnosticIds,
       securityLogs: [
         {
@@ -1331,7 +1949,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         ...prev.securityLogs,
       ],
     }));
-    showToast("AI recommendation applied", rec?.title || "Optimization queued.");
+    showToast("AI recommendation applied", rec?.title || "Optimization applied.");
   };
 
   const dismissRecommendation = (id: string) => {
@@ -1357,13 +1975,26 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshRecommendations = () => {
-    setState((prev) => ({
-      ...prev,
-      recommendations: prev.recommendations.map((r) =>
-        r.status === "Dismissed" ? { ...r, status: "Pending" } : r
-      ),
-    }));
-    showToast("AI Scan complete", `Scanned ${state.adAccounts.length} connected Meta account(s).`);
+    const scopeCampaigns = filteredCampaigns.length > 0 ? filteredCampaigns : state.campaigns;
+    const scopeAdSets = filteredAdSets.length > 0 ? filteredAdSets : state.adSets;
+    const scopeAds = filteredAds.length > 0 ? filteredAds : state.ads;
+    const fresh = generateLiveRecommendations(scopeCampaigns, scopeAdSets, scopeAds);
+
+    setState((prev) => {
+      const existingStatusById = new Map(prev.recommendations.map((r) => [r.id, r.status]));
+      const merged = fresh.map((rec) => {
+        const prevStatus = existingStatusById.get(rec.id);
+        return prevStatus === "Applied" ? { ...rec, status: "Applied" as const } : rec;
+      });
+      return {
+        ...prev,
+        recommendations: merged,
+      };
+    });
+    showToast(
+      "AI Scan complete",
+      `Generated ${fresh.length} recommendation(s) from ${scopeCampaigns.length} Meta campaign(s).`
+    );
   };
 
   const applyBudgetAllocation = (monthlyBudget: number, priority: string) => {
@@ -1819,9 +2450,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `msg-${Date.now()}`,
           sender: "assistant",
-          timestamp: "Just now",
+          timestamp: "Live Data Engine",
           content:
-            "Hello! I'm **AdPilot AI**. Connect a Meta ad account or create campaigns to analyze spend, CPL, and creative performance.",
+            "Hello! I'm **AdPilot AI**. Ask me to analyze your campaigns, compare CPLs, or guide your next Reel creative.",
         },
       ],
     };
@@ -1832,62 +2463,144 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     return thread;
   };
 
-  const sendAiMessage = (threadId: string, prompt: string) => {
+  const deleteAiThread = (threadId: string) => {
+    setState((prev) => ({
+      ...prev,
+      aiThreads: prev.aiThreads.filter((t) => t.id !== threadId),
+    }));
+    showToast("Conversation deleted", undefined, "info");
+  };
+
+  const deleteAiMessage = (threadId: string, messageId: string) => {
+    setState((prev) => ({
+      ...prev,
+      aiThreads: prev.aiThreads.map((t) =>
+        t.id === threadId
+          ? { ...t, messages: t.messages.filter((m) => m.id !== messageId) }
+          : t
+      ),
+    }));
+  };
+
+  const sendAiMessage: AdPilotContextValue["sendAiMessage"] = async (threadId, prompt) => {
     const trimmed = prompt.trim();
-    if (!trimmed) return;
-    const lower = trimmed.toLowerCase();
+    if (!trimmed) return threadId ?? "";
 
-    const scopeCampaigns = filteredCampaigns.length > 0 ? filteredCampaigns : state.campaigns;
-    const activeAccountsCount = filteredAccounts.filter(
-      (a) => a.permissionStatus !== "Auth Expired"
-    ).length;
-    const topRoasCampaign = [...scopeCampaigns].sort((a, b) => b.roas - a.roas)[0];
-    const highestCplCampaign = [...scopeCampaigns]
-      .filter((c) => c.cpl > 0)
-      .sort((a, b) => b.cpl - a.cpl)[0];
-    const topAd = [...state.ads].sort((a, b) => b.ctr - a.ctr)[0];
-    const totalScopeSpend = scopeCampaigns.reduce((sum, c) => sum + c.spent, 0);
+    const existingThread = threadId
+      ? state.aiThreads.find((t) => t.id === threadId)
+      : state.aiThreads[0];
 
-    let replyText =
-      scopeCampaigns.length === 0
-        ? "No campaigns or Meta ad accounts are active yet. Connect a Meta ad account or create your first campaign to analyze performance."
-        : `Across ${activeAccountsCount} connected Meta account(s) (${formatINR(totalScopeSpend)} total spend), **${topRoasCampaign.name}** (${topRoasCampaign.clientName}) has **${topRoasCampaign.roas.toFixed(1)}x ROAS** and **${formatINR(topRoasCampaign.cpl)} CPL**.`;
-    let rec: AIChatThread["messages"][number]["recommendation"] | undefined =
-      scopeCampaigns.length > 0
-        ? {
-            estimateText:
-              "Review placement & budget allocation across your active campaigns.",
-            actionLabel: "Apply Recommendation",
-            applied: false,
-          }
-        : undefined;
-
-    if (topRoasCampaign && (lower.includes("best") || lower.includes("top"))) {
-      replyText = `**${topRoasCampaign.name}** (${topRoasCampaign.clientName}) is your top campaign with **${topRoasCampaign.roas.toFixed(1)}x ROAS**, **${topRoasCampaign.results} ${topRoasCampaign.resultsUnit.toLowerCase()}**, and **${formatINR(topRoasCampaign.cpl)} CPL**.${topAd ? ` Top creative: **${topAd.name}** at **${topAd.ctr.toFixed(2)}% CTR**.` : ""}`;
-      rec = {
-        estimateText: `Consider scaling ${topRoasCampaign.name} daily budget (+15% to ${formatINR(Math.round(topRoasCampaign.dailyBudget * 1.15))}/day).`,
-        actionLabel: "Apply Recommendation",
-        applied: false,
-      };
-    } else if (highestCplCampaign && (lower.includes("cpl") || lower.includes("highest"))) {
-      replyText = `**${highestCplCampaign.name}** (${highestCplCampaign.clientName}) currently has the highest CPL at **${formatINR(highestCplCampaign.cpl)}** (frequency **${highestCplCampaign.frequency.toFixed(1)}**).`;
-    } else if (lower.includes("wasted") || lower.includes("waste")) {
-      replyText =
-        scopeCampaigns.length === 0
-          ? "No spend data is available yet to audit wasted ad spend."
-          : `Audited ${scopeCampaigns.length} active campaign(s) totaling ${formatINR(totalScopeSpend)} in spend. Review high-frequency or low-CTR ad sets in Analytics for optimization.`;
-    }
-
+    const targetThreadId = existingThread?.id ?? `thread-${Date.now()}`;
     const userMsg = {
       id: `u-${Date.now()}`,
       sender: "user" as const,
       timestamp: "Just now",
       content: trimmed,
     };
+
+    const scopeCampaigns = filteredCampaigns.length > 0 ? filteredCampaigns : state.campaigns;
+    const scopeAdSets = filteredAdSets.length > 0 ? filteredAdSets : state.adSets;
+    const scopeAds = filteredAds.length > 0 ? filteredAds : state.ads;
+    const scopeAccounts = filteredAccounts.length > 0 ? filteredAccounts : state.adAccounts;
+    const scopeLeads = filteredLeads.length > 0 ? filteredLeads : state.leads;
+
+    const snapshot = buildWorkspaceAISnapshot({
+      dateRangeLabel: dateRange,
+      accounts: scopeAccounts,
+      campaigns: scopeCampaigns,
+      adSets: scopeAdSets,
+      ads: scopeAds,
+      dailyTrendPoints,
+      leads: scopeLeads,
+    });
+
+    if (!existingThread) {
+      const createdThread: AIChatThread = {
+        id: targetThreadId,
+        title: trimmed.slice(0, 28),
+        messages: [
+          {
+            id: `m-${Date.now() - 1}`,
+            sender: "assistant",
+            timestamp: "Live Data Engine",
+            content:
+              "Hello! I'm **AdPilot AI**. Analyzing your connected Meta campaigns, ad sets, creatives, and daily trends.",
+          },
+          userMsg,
+        ],
+      };
+      setState((prev) => ({
+        ...prev,
+        aiThreads: [createdThread, ...prev.aiThreads],
+      }));
+    } else {
+      setState((prev) => ({
+        ...prev,
+        aiThreads: prev.aiThreads.map((t) =>
+          t.id === targetThreadId
+            ? {
+                ...t,
+                title: t.messages.length <= 1 ? trimmed.slice(0, 28) : t.title,
+                messages: [...t.messages, userMsg],
+              }
+            : t
+        ),
+      }));
+    }
+
+    setAiResponding(true);
+    let replyText = "";
+    let rec: AIChatThread["messages"][number]["recommendation"] | undefined;
+    let sourceLabel = "Live Data Engine";
+
+    try {
+      const endpoint = process.env.NEXT_PUBLIC_AI_ANALYST_URL?.trim() || "/api/ai-analyst";
+      const idToken = user ? await user.getIdToken() : "";
+      if (idToken) {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            prompt: trimmed,
+            history: (existingThread?.messages ?? []).slice(-6).map((m) => ({
+              sender: m.sender,
+              content: m.content,
+            })),
+            workspaceContext: snapshot,
+          }),
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            reply?: string;
+            recommendation?: AIChatThread["messages"][number]["recommendation"] | null;
+          };
+          if (json.reply) {
+            replyText = json.reply;
+            rec = json.recommendation ?? undefined;
+            sourceLabel = "Gemini Live";
+          }
+        } else {
+          const errJson = (await res.json().catch(() => ({}))) as { error?: string; details?: string };
+          console.warn("ai-analyst fallback:", res.status, errJson.error || errJson.details || "");
+        }
+      }
+    } catch {
+      // Fall back to deterministic live-data reply below
+    }
+
+    if (!replyText) {
+      const fallback = buildLocalLiveReply(trimmed, snapshot);
+      replyText = fallback.content;
+      rec = fallback.recommendation;
+    }
+
     const aiMsg = {
       id: `a-${Date.now() + 1}`,
       sender: "assistant" as const,
-      timestamp: "Just now",
+      timestamp: sourceLabel,
       content: replyText,
       recommendation: rec,
     };
@@ -1895,21 +2608,119 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       aiThreads: prev.aiThreads.map((t) =>
-        t.id === threadId
-          ? {
-              ...t,
-              title: t.messages.length <= 1 ? trimmed.slice(0, 28) : t.title,
-              messages: [...t.messages, userMsg, aiMsg],
-            }
+        t.id === targetThreadId
+          ? { ...t, messages: [...t.messages, aiMsg] }
           : t
       ),
     }));
+    setAiResponding(false);
+    return targetThreadId;
   };
+
+  const generateAiCampaignBlueprint: AdPilotContextValue["generateAiCampaignBlueprint"] = async (
+    brief,
+    mediaFrames,
+    extraNotes
+  ) => {
+    const scopeCampaigns = filteredCampaigns.length > 0 ? filteredCampaigns : state.campaigns;
+    const scopeAdSets = filteredAdSets.length > 0 ? filteredAdSets : state.adSets;
+    const scopeAds = filteredAds.length > 0 ? filteredAds : state.ads;
+    const scopeAccounts = filteredAccounts.length > 0 ? filteredAccounts : state.adAccounts;
+    const scopeLeads = filteredLeads.length > 0 ? filteredLeads : state.leads;
+
+    const snapshot = buildWorkspaceAISnapshot({
+      dateRangeLabel: dateRange,
+      accounts: scopeAccounts,
+      campaigns: scopeCampaigns,
+      adSets: scopeAdSets,
+      ads: scopeAds,
+      dailyTrendPoints,
+      leads: scopeLeads,
+    });
+
+    try {
+      const endpoint = process.env.NEXT_PUBLIC_AI_ANALYST_URL?.trim() || "/api/ai-analyst";
+      const idToken = user ? await user.getIdToken() : "";
+      if (idToken) {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            mode: "campaign_builder",
+            prompt: extraNotes?.trim() || "",
+            workspaceContext: snapshot,
+            campaignBrief: brief,
+            mediaFrames: mediaFrames ?? [],
+          }),
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            blueprint?: Partial<AiCampaignBlueprint> | null;
+          };
+          if (json.blueprint && json.blueprint.campaign && json.blueprint.adSet && json.blueprint.adCreative) {
+            const fallback = buildLocalCampaignBlueprint(brief, snapshot);
+            return {
+              ...fallback,
+              ...json.blueprint,
+              campaign: { ...fallback.campaign, ...json.blueprint.campaign },
+              adSet: {
+                ...fallback.adSet,
+                ...json.blueprint.adSet,
+                recommendedSchedule: json.blueprint.adSet.recommendedSchedule
+                  ? {
+                      ...fallback.adSet.recommendedSchedule,
+                      ...json.blueprint.adSet.recommendedSchedule,
+                      bestStartWindow:
+                        fallback.adSet.recommendedSchedule?.bestStartWindow ??
+                        json.blueprint.adSet.recommendedSchedule.bestStartWindow,
+                      recommendedStartIso:
+                        fallback.adSet.recommendedSchedule?.recommendedStartIso ??
+                        json.blueprint.adSet.recommendedSchedule.recommendedStartIso,
+                    }
+                  : fallback.adSet.recommendedSchedule,
+              },
+              adCreative: { ...fallback.adCreative, ...json.blueprint.adCreative },
+              whyThisLowersCpl:
+                Array.isArray(json.blueprint.whyThisLowersCpl) &&
+                json.blueprint.whyThisLowersCpl.length > 0
+                  ? json.blueprint.whyThisLowersCpl
+                  : fallback.whyThisLowersCpl,
+              source: "Gemini Live Strategist",
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall back to deterministic CPL blueprint engine
+    }
+
+    return buildLocalCampaignBlueprint(brief, snapshot);
+  };
+
+  const getActiveMetaCredentials = () => ({
+    accessToken: getActiveMetaToken(),
+    pages: getActiveMetaPages(),
+  });
 
   const applyAiThreadRecommendation = (threadId: string, messageId: string) => {
     const thread = state.aiThreads.find((t) => t.id === threadId);
+    const msg = thread?.messages.find((m) => m.id === messageId);
+    const rec = msg?.recommendation;
+    const { patch } = executeCampaignAiAction(
+      rec?.campaignId,
+      rec?.actionType,
+      rec?.suggestedDailyBudget
+    );
+
     setState((prev) => ({
       ...prev,
+      campaigns:
+        patch && rec?.campaignId
+          ? prev.campaigns.map((c) => (c.id === rec.campaignId ? { ...c, ...patch } : c))
+          : prev.campaigns,
       aiThreads: prev.aiThreads.map((t) =>
         t.id === threadId
           ? {
@@ -1934,20 +2745,42 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         ...prev.securityLogs,
       ],
     }));
-    showToast("AI Recommendation applied", "Simulated budget & placement optimization saved.");
+    showToast(
+      "AI Recommendation applied",
+      patch ? "Updated campaign on Meta Ads Manager." : "Optimization saved to workspace."
+    );
   };
 
-  const applyDiagnosticFix = (campaignId: string, campaignName: string) => {
+  const applyDiagnosticFix: AdPilotContextValue["applyDiagnosticFix"] = (
+    campaignId,
+    campaignName,
+    fix
+  ) => {
     if (state.appliedDiagnosticIds.includes(campaignId)) return;
+    const actionType =
+      fix?.actionType === "pause"
+        ? "pause_campaign"
+        : fix?.actionType === "reduce_budget" || fix?.actionType === "scale_budget"
+          ? "update_budget"
+          : undefined;
+    const { patch } = executeCampaignAiAction(
+      campaignId,
+      actionType,
+      fix?.suggestedDailyBudget
+    );
+
     setState((prev) => ({
       ...prev,
+      campaigns: patch
+        ? prev.campaigns.map((c) => (c.id === campaignId ? { ...c, ...patch } : c))
+        : prev.campaigns,
       appliedDiagnosticIds: [...prev.appliedDiagnosticIds, campaignId],
       securityLogs: [
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
           actor: "Workspace User",
-          event: `Applied AI diagnostic optimization for ${campaignName}`,
+          event: `Applied AI diagnostic action (${fix?.actionType ?? "optimize"}) for ${campaignName}`,
           ipAddress: "—",
           severity: "Info",
         },
@@ -1955,8 +2788,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       ],
     }));
     showToast(
-      "Optimization queued",
-      `Applied IG Reels placement shift for ${campaignName}.`
+      "Diagnostic fix applied",
+      patch
+        ? `Synced live Meta update for ${campaignName}.`
+        : `Applied optimization for ${campaignName}.`
     );
   };
 
@@ -2211,6 +3046,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         setSelectedAccountId,
         dateRange,
         setDateRange,
+        dateRangeSelection,
+        setDateRangeSelection,
+        syncingInsights,
         comparePrevPeriod,
         setComparePrevPeriod,
         theme,
@@ -2231,15 +3069,23 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         filteredAds,
         filteredMediaAssets,
         filteredLeads,
+        dailyTrendPoints,
+        prevPeriodSummary,
         unreadNotificationsCount,
         pendingApprovalsCount,
         addClient,
         updateClientNotes,
+        toggleClientHidden,
+        deleteClient,
         syncAdAccount,
         reconnectAdAccount,
         disconnectAdAccount,
+        toggleAdAccountHidden,
+        deleteAdAccount,
         connectMetaAccount,
         importMetaAdAccount,
+        saveMetaConnection,
+        clearMetaConnection,
         updateIntegrationSettings,
         addCampaign,
         updateCampaign,
@@ -2269,7 +3115,12 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         completeFollowUp,
         rescheduleFollowUp,
         addAiThread,
+        deleteAiThread,
+        deleteAiMessage,
         sendAiMessage,
+        generateAiCampaignBlueprint,
+        getActiveMetaCredentials,
+        aiResponding,
         applyAiThreadRecommendation,
         applyDiagnosticFix,
         inviteTeamMember,

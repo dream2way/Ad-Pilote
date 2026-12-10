@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Download, PauseCircle, PlayCircle } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
-import { formatINR } from "@/lib/format";
+import { calculateCpl, formatExactINR } from "@/lib/format";
 
 export default function MediaAssetDetailsPage() {
   const searchParams = useSearchParams();
@@ -46,7 +46,7 @@ export default function MediaAssetDetailsPage() {
   const campaignName = linkedAd?.campaignName ?? asset.campaignName ?? "Mattress Lead Generation";
   const cpl =
     linkedAd && linkedAd.leads > 0
-      ? Math.round(linkedAd.spent / linkedAd.leads)
+      ? calculateCpl(linkedAd.spent, linkedAd.leads)
       : (asset.cpl ?? 206);
   const ctr = linkedAd?.ctr ?? asset.ctr;
   const performanceLabel = asset.performanceLabel ?? (ctr >= 3 ? "Top 10%" : "Active");
@@ -63,7 +63,7 @@ export default function MediaAssetDetailsPage() {
       `Size: ${asset.size}`,
       `Version: ${version}`,
       `Used in: ${usedInAdName} (${campaignName})`,
-      `Performance: ${ctr.toFixed(2)}% CTR · ${formatINR(cpl)} CPL (${performanceLabel})`,
+      `Performance: ${ctr.toFixed(2)}% CTR · ${formatExactINR(cpl)} CPL (${performanceLabel})`,
     ].join("\n");
 
     const blob = new Blob([content], { type: "text/plain;charset=utf-8;" });
@@ -168,7 +168,7 @@ export default function MediaAssetDetailsPage() {
             </p>
 
             <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
-              Performance: {ctr.toFixed(2)}% CTR · {formatINR(cpl)} CPL ({performanceLabel})
+              Performance: {ctr.toFixed(2)}% CTR · {formatExactINR(cpl)} CPL ({performanceLabel})
             </p>
           </div>
         </div>

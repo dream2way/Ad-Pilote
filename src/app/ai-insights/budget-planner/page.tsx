@@ -5,53 +5,29 @@ import { Check } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { AIInsightsTabs } from "@/components/AIInsightsTabs";
-import { cn, formatIndianNumber, formatINR } from "@/lib/format";
+import { computeLiveBudgetPlan } from "@/lib/ai/engine";
+import { cn, formatExactINR, formatIndianNumber, formatINR } from "@/lib/format";
 
 export default function AIBudgetPlannerPage() {
-  const { clients, selectedClientId, applyBudgetAllocation } = useAdPilot();
+  const { clients, filteredCampaigns, selectedClientId, applyBudgetAllocation } = useAdPilot();
   const [budgetInput, setBudgetInput] = useState("₹5,50,000");
   const [priority, setPriority] = useState("Maximize Qualified Leads");
   const [applied, setApplied] = useState(false);
 
   const numericBudget = Math.max(50000, Number(budgetInput.replace(/[^0-9]/g, "")) || 550000);
 
-  const forecast = useMemo(() => {
-    const multiplier =
-      priority === "Maximize Qualified Leads"
-        ? 1 / 302
-        : priority === "Maximize Blended ROAS"
-          ? 1 / 335
-          : 1 / 318;
-    const base = Math.round(numericBudget * multiplier);
-    const min = Math.round(base * 0.955);
-    const max = Math.round(base * 1.05);
-    return { min, max };
-  }, [numericBudget, priority]);
-
-  const allocations = useMemo(() => {
-    const weights =
-      priority === "Maximize Qualified Leads"
-        ? [0.46, 0.22, 0.2, 0.12]
-        : priority === "Maximize Blended ROAS"
-          ? [0.52, 0.16, 0.2, 0.12]
-          : [0.4, 0.25, 0.22, 0.13];
-
-    const list = clients.slice(0, 4).map((c, idx) => {
-      const share = weights[idx] ?? 0.15;
-      const allocated = Math.round(numericBudget * share);
-      const estLeads = Math.round(allocated / Math.max(c.blendedCpl || 310, 200));
-      return {
-        clientId: c.id,
-        client: c.name,
-        sharePct: Math.round(share * 100),
-        allocated,
-        estLeads,
-        roas: c.roas || 3.8,
-      };
-    });
-    if (selectedClientId === "all") return list;
-    return list.filter((row) => row.clientId === selectedClientId);
-  }, [clients, numericBudget, priority, selectedClientId]);
+  const plan = useMemo(
+    () =>
+      computeLiveBudgetPlan(
+        clients,
+        filteredCampaigns,
+        numericBudget,
+        priority,
+        selectedClientId
+      ),
+    [clients, filteredCampaigns, numericBudget, priority, selectedClientId]
+  );
+  const allocations = plan.rows;
 
   const handleApply = () => {
     applyBudgetAllocation(numericBudget, priority);
@@ -60,7 +36,7 @@ export default function AIBudgetPlannerPage() {
 
   return (
     <div className="space-y-5">
-      <PrototypeBanner message="Forecasting Simulation: Projected leads and ROAS are modeled estimates." />
+      <PrototypeBanner message="Live Data Forecasting: Allocations and lead estimates are modeled from your actual Meta client CPL and ROAS history." />
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -126,12 +102,12 @@ export default function AIBudgetPlannerPage() {
 
         <div className="flex flex-col justify-center">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Est. Monthly Leads (Model)
+            Est. Monthly Leads ({formatExactINR(plan.blendedCpl)} blended CPL)
           </div>
           <div className="mt-1 text-2xl font-bold tabular-nums text-[#1456db] dark:text-blue-400">
             {allocations.length === 0
               ? "—"
-              : `${formatIndianNumber(forecast.min)} – ${formatIndianNumber(forecast.max)}`}
+              : `${formatIndianNumber(plan.minLeads)} – ${formatIndianNumber(plan.maxLeads)}`}
           </div>
         </div>
       </div>
@@ -175,10 +151,10 @@ export default function AIBudgetPlannerPage() {
                     {row.sharePct}%
                   </td>
                   <td className="px-3 py-3.5 font-semibold tabular-nums text-[#1456db] dark:text-blue-400">
-                    {formatINR(row.allocated)}
+                    {formatExactINR(row.allocated)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    ~{formatIndianNumber(row.estLeads)}
+                    ~{formatIndianNumber(row.estLeads)} ({formatExactINR(row.historicalCpl)} CPL)
                   </td>
                   <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                     {row.roas.toFixed(1)}x

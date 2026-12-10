@@ -9,7 +9,7 @@ import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
-import { formatINR } from "@/lib/format";
+import { formatExactINR } from "@/lib/format";
 
 export default function ClientWorkspaceDashboardPage() {
   const searchParams = useSearchParams();
@@ -68,7 +68,7 @@ export default function ClientWorkspaceDashboardPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label={`${client.name.split(" ")[0]} Ad Spend`}
-          value={formatINR(client.totalSpend)}
+          value={formatExactINR(client.totalSpend)}
           valueColor="blue"
           badge="+14.2%"
           badgeTone="green"
@@ -81,7 +81,7 @@ export default function ClientWorkspaceDashboardPage() {
         />
         <KpiCard
           label={`${client.name.split(" ")[0]} Blended CPL`}
-          value={formatINR(client.blendedCpl)}
+          value={client.blendedCpl ? formatExactINR(client.blendedCpl) : "—"}
           badge="-8.4%"
           badgeTone="green"
         />
@@ -129,13 +129,13 @@ export default function ClientWorkspaceDashboardPage() {
                     <StatusBadge label={c.status} />
                   </td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                    {formatINR(c.spent)}
+                    {formatExactINR(c.spent)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {c.results}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(c.cpl)}
+                    {c.cpl ? formatExactINR(c.cpl) : "—"}
                   </td>
                   <td
                     className={`px-5 py-3.5 text-right font-semibold tabular-nums ${

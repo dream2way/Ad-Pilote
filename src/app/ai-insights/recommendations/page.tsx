@@ -24,7 +24,7 @@ export default function AIRecommendationsPage() {
 
   return (
     <div className="space-y-5">
-      <PrototypeBanner message="AI Recommendations: Projected benefits are estimates based on sample performance trends, not guaranteed outcomes." />
+      <PrototypeBanner message="Live AI Optimization Scan: Recommendations are generated from your connected Meta campaigns, ad sets, and creative performance." />
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>

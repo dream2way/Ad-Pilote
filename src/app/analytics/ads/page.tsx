@@ -9,7 +9,7 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
-import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
+import { calculateCpl, downloadCSV, formatExactINR, formatIndianNumber } from "@/lib/format";
 
 export default function AdAnalyticsPage() {
   const { filteredAds, showToast } = useAdPilot();
@@ -26,7 +26,7 @@ export default function AdAnalyticsPage() {
       rows.map((ad) => {
         const resultsCount = ad.id === "ad-2" ? 184 : ad.leads;
         const resultsText = ad.id === "ad-2" ? "184 Sales" : `${ad.leads} Leads`;
-        const cpr = resultsCount > 0 ? Math.round(ad.spent / resultsCount) : 0;
+        const cpr = calculateCpl(ad.spent, resultsCount);
         return [
           ad.name,
           ad.format,
@@ -121,7 +121,7 @@ export default function AdAnalyticsPage() {
               {rows.map((ad) => {
                 const resultsCount = ad.id === "ad-2" ? 184 : ad.leads;
                 const resultsLabel = ad.id === "ad-2" ? "184 Sales" : `${ad.leads} Leads`;
-                const cpr = ad.id === "ad-2" ? 424 : resultsCount > 0 ? Math.round(ad.spent / resultsCount) : 0;
+                const cpr = ad.id === "ad-2" ? 424 : calculateCpl(ad.spent, resultsCount);
 
                 return (
                   <tr key={ad.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
@@ -144,13 +144,13 @@ export default function AdAnalyticsPage() {
                       {ad.ctr.toFixed(2)}%
                     </td>
                     <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                      {formatINR(ad.spent)}
+                      {formatExactINR(ad.spent)}
                     </td>
                     <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                       {resultsLabel}
                     </td>
                     <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-slate-900 dark:text-white">
-                      {cpr > 0 ? formatINR(cpr) : "—"}
+                      {cpr > 0 ? formatExactINR(cpr) : "—"}
                     </td>
                   </tr>
                 );

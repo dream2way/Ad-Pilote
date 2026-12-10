@@ -9,7 +9,13 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
-import { downloadCSV, formatIndianNumber, formatINR } from "@/lib/format";
+import {
+  calculateCpl,
+  downloadCSV,
+  formatExactINR,
+  formatIndianNumber,
+  roundCurrency,
+} from "@/lib/format";
 
 export default function AnalyticsOverviewPage() {
   const { filteredAccounts, filteredCampaigns, showToast } = useAdPilot();
@@ -17,12 +23,12 @@ export default function AnalyticsOverviewPage() {
   const visibleRows = useMemo(() => {
     return filteredAccounts.map((acc) => {
       const accCampaigns = filteredCampaigns.filter((c) => c.adAccountId === acc.id);
-      const spend = acc.spend30d || accCampaigns.reduce((s, c) => s + c.spent, 0);
+      const spend = roundCurrency(acc.spend30d || accCampaigns.reduce((s, c) => s + c.spent, 0));
       const impressions = accCampaigns.reduce((s, c) => s + c.impressions, 0);
       const clicks = accCampaigns.reduce((s, c) => s + c.clicks, 0);
       const leads = accCampaigns.reduce((s, c) => s + c.results, 0);
       const ctr = impressions > 0 ? `${((clicks / impressions) * 100).toFixed(2)}%` : "0.00%";
-      const cpl = leads > 0 ? Math.round(spend / leads) : 0;
+      const cpl = calculateCpl(spend, leads);
       const roasNum =
         accCampaigns.length > 0
           ? accCampaigns.reduce((s, c) => s + c.roas, 0) / accCampaigns.length
@@ -48,7 +54,7 @@ export default function AnalyticsOverviewPage() {
     });
   }, [filteredAccounts, filteredCampaigns]);
 
-  const totalSpend = visibleRows.reduce((sum, r) => sum + r.spend, 0);
+  const totalSpend = roundCurrency(visibleRows.reduce((sum, r) => sum + r.spend, 0));
   const totalImpressions = visibleRows.reduce((sum, r) => sum + r.impressions, 0);
   const totalClicks = visibleRows.reduce((sum, r) => sum + r.clicks, 0);
   const blendedCtr =
@@ -94,7 +100,7 @@ export default function AnalyticsOverviewPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Total Spend"
-          value={formatINR(totalSpend)}
+          value={formatExactINR(totalSpend)}
           valueColor="blue"
           icon={<Wallet className="h-4 w-4" />}
         />
@@ -121,7 +127,7 @@ export default function AnalyticsOverviewPage() {
           label: "Ad Spend (₹)",
           color: "#0f4c81",
           getValue: (d) => d.spend,
-          formatValue: (v) => formatINR(v),
+          formatValue: (v) => formatExactINR(v),
         }}
         secondary={{
           label: "Leads",
@@ -169,7 +175,7 @@ export default function AnalyticsOverviewPage() {
                   </td>
                   <td className="px-3 py-3.5 text-slate-600 dark:text-slate-300">{row.client}</td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                    {formatINR(row.spend)}
+                    {formatExactINR(row.spend)}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {formatIndianNumber(row.impressions)}
@@ -184,7 +190,7 @@ export default function AnalyticsOverviewPage() {
                     {row.leads}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(row.cpl)}
+                    {row.cpl ? formatExactINR(row.cpl) : "—"}
                   </td>
                   <td className={`px-5 py-3.5 text-right font-semibold tabular-nums ${row.roasColor}`}>
                     {row.roas}
