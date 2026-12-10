@@ -414,7 +414,9 @@ export interface AiCampaignBrief {
     | "Qualified Low-CPL (Anti-Spam)"
     | "Higher Intent"
     | "More Volume"
+    | "Direct Phone Call (Call Now)"
     | "Website Conversion";
+  callPhoneNumber?: string;
   qualifierQuestion?: string;
   salesTeamHours?: string;
   specialAdCategory: "None" | "Housing" | "Employment" | "Credit";
@@ -461,7 +463,14 @@ export interface AiCampaignBlueprint {
     format: "Reel Video" | "Single Image" | "Carousel";
     primaryText: string;
     headline: string;
-    cta: "Get Quote" | "Learn More" | "Sign Up" | "Shop Now" | "Book Now" | "Contact Us";
+    cta:
+      | "Get Quote"
+      | "Learn More"
+      | "Sign Up"
+      | "Shop Now"
+      | "Book Now"
+      | "Contact Us"
+      | "Call Now";
     hookAnalysis: string;
     creativeTweaks: string[];
     leadFormAdvice: string;

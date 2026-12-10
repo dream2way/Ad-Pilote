@@ -745,19 +745,23 @@ export function buildLocalCampaignBlueprint(
 
   const cleanOffer = brief.businessOffer.trim() || `${brief.clientName} ${brief.objective}`;
   const isReel = brief.media.format === "Reel Video";
+  const isDirectCall =
+    brief.objective === "Leads" && brief.leadFormType === "Direct Phone Call (Call Now)";
   const isAntiSpamQuality =
     brief.leadFormType === "Qualified Low-CPL (Anti-Spam)" ||
     brief.leadFormType === "Higher Intent";
 
-  const topPlacement =
-    bestAdSet?.placement && !bestAdSet.placement.toLowerCase().includes("audience_network")
+  const topPlacement = isDirectCall
+    ? "Facebook Mobile Feed & Stories (Call Ads)"
+    : bestAdSet?.placement && !bestAdSet.placement.toLowerCase().includes("audience_network")
       ? bestAdSet.placement
       : isReel
         ? "IG & FB Reels / Stories (No Audience Network)"
         : "IG & FB Feeds + Reels (No Audience Network)";
 
-  const cta: AiCampaignBlueprint["adCreative"]["cta"] =
-    brief.objective === "Sales"
+  const cta: AiCampaignBlueprint["adCreative"]["cta"] = isDirectCall
+    ? "Call Now"
+    : brief.objective === "Sales"
       ? "Shop Now"
       : isAntiSpamQuality
         ? "Get Quote"
@@ -775,24 +779,32 @@ export function buildLocalCampaignBlueprint(
 
   return {
     strategySummary: bestCampaign
-      ? `Models your top-converting **${bestCampaign.name}** structure (**${formatExactINR(bestCampaign.cpl)} CPL**, ${bestCampaign.results} leads) combined with${topCtrAd ? ` **${topCtrAd.name}**'s high-engagement creative approach (**${topCtrAd.ctr.toFixed(2)}% CTR**) and` : ""} **Anti-Spam Lead Quality** controls for **${brief.media.filename || brief.media.format}** at **${formatExactINR(brief.budgetAmount)}** budget.`
-      : `Builds a low-CPL, high-intent **${brief.objective}** campaign for **${cleanOffer}** using **${brief.media.filename || brief.media.format}** at **${formatExactINR(brief.budgetAmount)}** budget — filtering out fake/sample leads.`,
+      ? `Models your top-converting **${bestCampaign.name}** structure (**${formatExactINR(bestCampaign.cpl)} CPL**, ${bestCampaign.results} leads) combined with${topCtrAd ? ` **${topCtrAd.name}**'s high-engagement creative approach (**${topCtrAd.ctr.toFixed(2)}% CTR**) and` : ""} **${isDirectCall ? "Direct Phone Call (Calls Placed)" : "Anti-Spam Lead Quality"}** controls for **${brief.media.filename || brief.media.format}** at **${formatExactINR(brief.budgetAmount)}** budget.`
+      : `Builds a low-CPL, high-intent **${brief.objective}** campaign for **${cleanOffer}** using **${brief.media.filename || brief.media.format}** at **${formatExactINR(brief.budgetAmount)}** budget.`,
     whyThisLowersCpl: [
       bestCampaign
         ? `Replicates ${bestCampaign.name}'s winning conversion pattern (${formatExactINR(bestCampaign.cpl)} CPL vs ${formatExactINR(diagnostics.blendedCpl)} blended CPL) while filtering low-intent clicks.`
         : "Uses Lowest Cost bidding with Advantage+ Campaign Budget (CBO) concentrated on proven conversion ad sets.",
-      `Excludes Audience Network & low-quality placements (${topPlacement}) — eliminating accidental taps and bot/fake Instant Form submissions.`,
-      isAntiSpamQuality
-        ? `Combines 1-step custom qualifier ("${qualifierHint}") + Review Screen / SMS verification so only real buyers submit, lowering real Cost-Per-Qualified-Lead.`
-        : brief.leadFormType === "More Volume"
-          ? "Uses fast More Volume form with Full Name + Phone + 1 intent check for maximum volume."
-          : "Routes pre-qualified clicks directly to tracked landing page conversion events.",
+      isDirectCall
+        ? `Targets Facebook Mobile placements (${topPlacement}) with QUALITY_CALL optimization so Meta drives real phone calls instead of accidental taps.`
+        : `Excludes Audience Network & low-quality placements (${topPlacement}) — eliminating accidental taps and bot/fake Instant Form submissions.`,
+      isDirectCall
+        ? `Connects buyers directly to ${brief.callPhoneNumber?.trim() || "your sales line"} via Call Now during ${brief.salesTeamHours || "your active calling hours"}.`
+        : isAntiSpamQuality
+          ? `Combines 1-step custom qualifier ("${qualifierHint}") + Review Screen / SMS verification so only real buyers submit, lowering real Cost-Per-Qualified-Lead.`
+          : brief.leadFormType === "More Volume"
+            ? "Uses fast More Volume form with Full Name + Phone + 1 intent check for maximum volume."
+            : "Routes pre-qualified clicks directly to tracked landing page conversion events.",
     ],
     estimatedCplRange: `${formatExactINR(targetFloor)} – ${formatExactINR(targetCeil)}`,
-    estimatedDailyLeads: `${estMinLeads} – ${estMaxLeads} leads / day`,
-    estimatedQualifiedRate: isAntiSpamQuality ? "75% – 90% Real / Verified Leads" : "55% – 70% Verified Leads",
+    estimatedDailyLeads: `${estMinLeads} – ${estMaxLeads} ${isDirectCall ? "calls" : "leads"} / day`,
+    estimatedQualifiedRate: isDirectCall
+      ? "Direct Call Intent (Calls Placed)"
+      : isAntiSpamQuality
+        ? "75% – 90% Real / Verified Leads"
+        : "55% – 70% Verified Leads",
     campaign: {
-      name: `${shortTag || brief.clientName} · AI Qualified Low-CPL`,
+      name: `${shortTag || brief.clientName} · ${isDirectCall ? "AI Direct Calls" : "AI Qualified Low-CPL"}`,
       objective: brief.objective,
       buyingType: "Auction (Standard)",
       specialAdCategory: brief.specialAdCategory,
@@ -802,42 +814,64 @@ export function buildLocalCampaignBlueprint(
       bidStrategy: "Highest Volume",
     },
     adSet: {
-      name: `${brief.locations.split(",")[0]?.trim() || "India"} · ${brief.ageRange} · ${isReel ? "Reels Qualified" : "Feed Qualified"}`,
+      name: `${brief.locations.split(",")[0]?.trim() || "India"} · ${brief.ageRange} · ${isDirectCall ? "Mobile Call Ads" : isReel ? "Reels Qualified" : "Feed Qualified"}`,
       locations: brief.locations || "India",
       ageRange: brief.ageRange || "25 – 54",
       gender: brief.gender,
       placements: topPlacement,
-      optimizationGoal: brief.objective === "Leads" ? "Leads" : "Conversions",
+      optimizationGoal: isDirectCall
+        ? "Quality Calls"
+        : brief.objective === "Leads"
+          ? "Leads"
+          : "Conversions",
       schedule: `${recommendedSchedule.bestStartWindow} · ${recommendedSchedule.recommendedDurationDays}d run`,
       recommendedSchedule,
     },
     adCreative: {
-      adName: `${shortTag.replace(/\s+/g, "-") || "AI"}-${isReel ? "Reel" : "Ad"}-Qualified-V1`,
+      adName: `${shortTag.replace(/\s+/g, "-") || "AI"}-${isDirectCall ? "CallNow" : isReel ? "Reel" : "Ad"}-V1`,
       format: brief.media.format,
-      primaryText: `Serious enquiries only in ${brief.locations || "your area"}: ${cleanOffer}. Confirm your ${qualifierHint.toLowerCase()} inside the form to get exact pricing & priority callback — no spam.`,
-      headline: `${cleanOffer.slice(0, 44)}${cleanOffer.length > 44 ? "..." : ""} — Get Verified Quote`,
+      primaryText: isDirectCall
+        ? `Direct Factory Enquiry in ${brief.locations || "your area"}: ${cleanOffer}. Tap 'Call Now' to speak directly with our team for exact sizes, pricing & fast delivery.`
+        : `Serious enquiries only in ${brief.locations || "your area"}: ${cleanOffer}. Confirm your ${qualifierHint.toLowerCase()} inside the form to get exact pricing & priority callback — no spam.`,
+      headline: isDirectCall
+        ? `${cleanOffer.slice(0, 42)}${cleanOffer.length > 42 ? "..." : ""} — Call Direct`
+        : `${cleanOffer.slice(0, 44)}${cleanOffer.length > 44 ? "..." : ""} — Get Verified Quote`,
       cta,
       hookAnalysis: isReel
         ? `For ${brief.media.filename || "this Reel"} (${brief.media.durationSeconds ? `${brief.media.durationSeconds}s, ` : ""}${brief.media.dimensions || "9:16"}), state WHO this is for + starting price/offer in the first 3 seconds (${topCtrAd ? `matching ${topCtrAd.name}'s ${topCtrAd.ctr.toFixed(2)}% CTR pacing` : "strong hook"}) so non-buyers scroll away.`
         : `Call out your exact city & pricing/eligibility in the top half of ${brief.media.filename || "the creative"} to stop fake/curiosity clicks.`,
-      creativeTweaks: [
-        isReel
-          ? "Keep hook text & CTA callouts inside the center 9:16 safe zone (above bottom 20% UI)."
-          : "Include starting price or service eligibility clearly on the image so junk clicks self-filter.",
-        "Ask buyers to confirm WhatsApp/calling number in the form (prevents wrong/old autofill digits).",
-        "Exclude past 30d Lead Submitters in Meta Custom Audiences so the same user doesn't submit twice.",
-      ],
-      leadFormAdvice: isAntiSpamQuality
-        ? `Use Higher Intent Instant Form (slide-to-submit) + Phone OTP/verification + 1 custom question ("${qualifierHint}") and require manual/verified phone confirmation — cuts fake/sample leads by 60–80% while keeping CPL low.`
-        : brief.leadFormType === "More Volume"
-          ? "If switching to More Volume, add 1 short-answer qualifier + turn on Meta SMS Phone Verification to block fake numbers."
-          : "Add WhatsApp OTP or phone validation on your landing form + fire Meta Pixel Lead event only on thank-you page.",
-      antiSpamChecklist: [
-        "Audience Network excluded (IG + FB Reels/Stories/Feed only)",
-        `1 custom qualifier question ("${qualifierHint}") instead of blank 1-click autofill`,
-        "Higher Intent review slider / SMS phone check enabled in Meta Lead Form",
-        "Clear offer scope & location in ad copy to prevent accidental/curiosity leads",
-      ],
+      creativeTweaks: isDirectCall
+        ? [
+            "Show your starting price and service location in the first 3 seconds so only ready buyers tap Call Now.",
+            `Keep calls answered quickly during ${brief.salesTeamHours || "business hours"} to maximize Meta's QUALITY_CALL delivery signal.`,
+            "Mention exact sizes/delivery areas upfront to avoid out-of-area phone calls.",
+          ]
+        : [
+            isReel
+              ? "Keep hook text & CTA callouts inside the center 9:16 safe zone (above bottom 20% UI)."
+              : "Include starting price or service eligibility clearly on the image so junk clicks self-filter.",
+            "Ask buyers to confirm WhatsApp/calling number in the form (prevents wrong/old autofill digits).",
+            "Exclude past 30d Lead Submitters in Meta Custom Audiences so the same user doesn't submit twice.",
+          ],
+      leadFormAdvice: isDirectCall
+        ? `Direct Phone Call mode uses Meta PHONE_CALL + QUALITY_CALL on Facebook Mobile placements with Call Now dialing ${brief.callPhoneNumber?.trim() || "your business number"}.`
+        : isAntiSpamQuality
+          ? `Use Higher Intent Instant Form (slide-to-submit) + Phone OTP/verification + 1 custom question ("${qualifierHint}") and require manual/verified phone confirmation — cuts fake/sample leads by 60–80% while keeping CPL low.`
+          : brief.leadFormType === "More Volume"
+            ? "If switching to More Volume, add 1 short-answer qualifier + turn on Meta SMS Phone Verification to block fake numbers."
+            : "Add WhatsApp OTP or phone validation on your landing form + fire Meta Pixel Lead event only on thank-you page.",
+      antiSpamChecklist: isDirectCall
+        ? [
+            "Facebook Mobile only + QUALITY_CALL optimization (no Audience Network)",
+            "Clear price & delivery area in primary text to filter non-buyers before calling",
+            `Schedule aligned to ${brief.salesTeamHours || "sales calling hours"} so calls never go unanswered`,
+          ]
+        : [
+            "Audience Network excluded (IG + FB Reels/Stories/Feed only)",
+            `1 custom qualifier question ("${qualifierHint}") instead of blank 1-click autofill`,
+            "Higher Intent review slider / SMS phone check enabled in Meta Lead Form",
+            "Clear offer scope & location in ad copy to prevent accidental/curiosity leads",
+          ],
     },
     source: "Local Qualified CPL Optimizer",
   };

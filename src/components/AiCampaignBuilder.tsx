@@ -71,9 +71,22 @@ function isScheduledStartInFuture(iso?: string): boolean {
 
 function normalizeBlueprintCta(
   plan: AiCampaignBlueprint,
-  usesLeadForm: boolean
+  usesLeadForm: boolean,
+  isDirectCall: boolean
 ): AiCampaignBlueprint {
-  if (!usesLeadForm || LEAD_FORM_CTAS.has(plan.adCreative.cta)) {
+  if (isDirectCall) {
+    return {
+      ...plan,
+      adCreative: {
+        ...plan.adCreative,
+        cta: "Call Now",
+      },
+    };
+  }
+  if (!usesLeadForm && plan.adCreative.cta !== "Call Now") {
+    return plan;
+  }
+  if (usesLeadForm && LEAD_FORM_CTAS.has(plan.adCreative.cta)) {
     return plan;
   }
   const normalizedCta: AiCampaignBlueprint["adCreative"]["cta"] =
@@ -125,8 +138,13 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
   const [ageRange, setAgeRange] = useState("25 – 54");
   const [gender, setGender] = useState<"All Genders" | "Men" | "Women">("All Genders");
   const [leadFormType, setLeadFormType] = useState<
-    "Qualified Low-CPL (Anti-Spam)" | "Higher Intent" | "More Volume" | "Website Conversion"
+    | "Qualified Low-CPL (Anti-Spam)"
+    | "Higher Intent"
+    | "More Volume"
+    | "Direct Phone Call (Call Now)"
+    | "Website Conversion"
   >("Qualified Low-CPL (Anti-Spam)");
+  const [callPhoneNumber, setCallPhoneNumber] = useState("");
   const [qualifierQuestion, setQualifierQuestion] = useState("");
   const [salesTeamHours, setSalesTeamHours] = useState("9:00 AM – 9:00 PM IST");
   const [scheduleLaunchMode, setScheduleLaunchMode] = useState<"recommended" | "immediate">(
@@ -222,6 +240,9 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
   const selectedAccount = adAccounts.find((a) => a.id === selectedAdAccountId);
   const resolvedClientId = selectedClient?.id ?? "default";
   const resolvedClientName = selectedClient?.name ?? "General";
+  const isDirectCall =
+    objective === "Leads" && leadFormType === "Direct Phone Call (Call Now)";
+  const effectiveCallPhone = callPhoneNumber.trim() || selectedClient?.phone?.trim() || "";
 
   const accountFund = selectedAccount ? formatAccountFundSummary(selectedAccount) : null;
 
@@ -267,6 +288,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
       ageRange: ageRange.trim() || "25 – 54",
       gender,
       leadFormType,
+      callPhoneNumber: isDirectCall ? effectiveCallPhone || undefined : undefined,
       qualifierQuestion: qualifierQuestion.trim() || undefined,
       salesTeamHours: salesTeamHours.trim() || undefined,
       specialAdCategory,
@@ -311,8 +333,11 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
         brief,
         mediaMode === "upload" ? inspectedMedia?.frames : undefined
       );
-      const usesLeadForm = objective === "Leads" && leadFormType !== "Website Conversion";
-      setBlueprint(normalizeBlueprintCta(plan, usesLeadForm));
+      const usesLeadForm =
+        objective === "Leads" &&
+        leadFormType !== "Website Conversion" &&
+        leadFormType !== "Direct Phone Call (Call Now)";
+      setBlueprint(normalizeBlueprintCta(plan, usesLeadForm, isDirectCall));
       if (plan.adSet.recommendedSchedule?.recommendedStartIso) {
         setCustomStartIso(plan.adSet.recommendedSchedule.recommendedStartIso);
       }
@@ -439,6 +464,18 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
       return;
     }
 
+    if (isDirectCall) {
+      const digits = effectiveCallPhone.replace(/\D/g, "");
+      if (digits.length < 10) {
+        showToast(
+          "Enter Business Phone Number",
+          "Direct Phone Call ads require a valid phone number (e.g., +91 98765 43210) for the Call Now button.",
+          "warning"
+        );
+        return;
+      }
+    }
+
     setPublishingMeta(true);
     setPublishResult(null);
     try {
@@ -449,7 +486,13 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
         launchStatus,
         pageId: selectedPage?.id,
         instagramId: selectedPage?.instagramId,
-        leadFormId: objective === "Leads" ? selectedLeadFormId || undefined : undefined,
+        leadFormId:
+          objective === "Leads" &&
+          leadFormType !== "Website Conversion" &&
+          !isDirectCall
+            ? selectedLeadFormId || undefined
+            : undefined,
+        callPhoneNumber: isDirectCall ? effectiveCallPhone : undefined,
         destinationUrl: destinationUrl || selectedClient?.website,
         libraryMediaId: mediaMode === "library" ? selectedLibraryAssetId : undefined,
         uploadedFile: mediaMode === "upload" ? uploadedFile : null,
@@ -621,6 +664,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                       | "Qualified Low-CPL (Anti-Spam)"
                       | "Higher Intent"
                       | "More Volume"
+                      | "Direct Phone Call (Call Now)"
                       | "Website Conversion"
                   )
                 }
@@ -631,10 +675,35 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                 </option>
                 <option value="Higher Intent">Higher Intent (Review Slider)</option>
                 <option value="More Volume">More Volume (Fast Form)</option>
+                <option value="Direct Phone Call (Call Now)">
+                  Direct Phone Call (Call Now · Calls Placed)
+                </option>
                 <option value="Website Conversion">Website Landing Page</option>
               </select>
             </div>
           </div>
+
+          {isDirectCall ? (
+            <div>
+              <label
+                htmlFor="ai-call-phone"
+                className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Business Phone Number (For Call Now Button) *
+              </label>
+              <input
+                id="ai-call-phone"
+                type="tel"
+                value={callPhoneNumber || selectedClient?.phone || ""}
+                onChange={(e) => setCallPhoneNumber(e.target.value)}
+                placeholder="e.g., +91 98765 43210"
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Meta optimizes for <strong>Calls Placed</strong> (<code>QUALITY_CALL</code>) on Facebook Mobile placements.
+              </p>
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
@@ -1117,26 +1186,35 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                   }
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 >
-                  <option value="Get Quote">Get Quote</option>
-                  <option value="Sign Up">Sign Up</option>
-                  <option value="Learn More">Learn More</option>
+                  <option value="Call Now" disabled={!isDirectCall}>
+                    Call Now{!isDirectCall ? " (Direct Call mode)" : ""}
+                  </option>
+                  <option value="Get Quote" disabled={isDirectCall}>
+                    Get Quote
+                  </option>
+                  <option value="Sign Up" disabled={isDirectCall}>
+                    Sign Up
+                  </option>
+                  <option value="Learn More" disabled={isDirectCall}>
+                    Learn More
+                  </option>
                   <option
                     value="Book Now"
-                    disabled={objective === "Leads" && Boolean(selectedLeadFormId)}
+                    disabled={isDirectCall || (objective === "Leads" && Boolean(selectedLeadFormId))}
                   >
-                    Book Now{objective === "Leads" && selectedLeadFormId ? " (Website only)" : ""}
+                    Book Now{objective === "Leads" && selectedLeadFormId && !isDirectCall ? " (Website only)" : ""}
                   </option>
                   <option
                     value="Contact Us"
-                    disabled={objective === "Leads" && Boolean(selectedLeadFormId)}
+                    disabled={isDirectCall || (objective === "Leads" && Boolean(selectedLeadFormId))}
                   >
-                    Contact Us{objective === "Leads" && selectedLeadFormId ? " (Website only)" : ""}
+                    Contact Us{objective === "Leads" && selectedLeadFormId && !isDirectCall ? " (Website only)" : ""}
                   </option>
                   <option
                     value="Shop Now"
-                    disabled={objective === "Leads" && Boolean(selectedLeadFormId)}
+                    disabled={isDirectCall || (objective === "Leads" && Boolean(selectedLeadFormId))}
                   >
-                    Shop Now{objective === "Leads" && selectedLeadFormId ? " (Website only)" : ""}
+                    Shop Now{objective === "Leads" && selectedLeadFormId && !isDirectCall ? " (Website only)" : ""}
                   </option>
                 </select>
               </div>
@@ -1329,7 +1407,20 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                     </select>
                   </div>
 
-                  {objective === "Leads" && leadFormType !== "Website Conversion" ? (
+                  {isDirectCall ? (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Direct Call Phone Number (Calls Placed)
+                      </label>
+                      <input
+                        type="tel"
+                        value={callPhoneNumber || selectedClient?.phone || ""}
+                        onChange={(e) => setCallPhoneNumber(e.target.value)}
+                        placeholder="e.g., +91 98765 43210"
+                        className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </div>
+                  ) : objective === "Leads" && leadFormType !== "Website Conversion" ? (
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                         Instant Lead Form {loadingForms ? "(Loading...)" : ""}

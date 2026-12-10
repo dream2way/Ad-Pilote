@@ -1386,6 +1386,8 @@ const LEAD_FORM_COMPATIBLE_META_CTAS = new Set([
 
 function mapCtaToMetaApi(cta: string): string {
   switch (cta) {
+    case "Call Now":
+      return "CALL_NOW";
     case "Get Quote":
       return "GET_QUOTE";
     case "Sign Up":
@@ -1400,6 +1402,15 @@ function mapCtaToMetaApi(cta: string): string {
     default:
       return "LEARN_MORE";
   }
+}
+
+function normalizePhoneNumberForMeta(raw: string): string {
+  const cleaned = raw.replace(/[^\d+]/g, "");
+  if (!cleaned) return "";
+  if (cleaned.startsWith("+")) return cleaned;
+  const digits = cleaned.replace(/\D/g, "");
+  if (digits.length === 10) return `+91${digits}`;
+  return `+${digits}`;
 }
 
 function resolveMetaCtaType(
@@ -1498,6 +1509,7 @@ export async function publishMetaCampaignBundle(params: {
   pageId?: string;
   instagramId?: string;
   leadFormId?: string;
+  callPhoneNumber?: string;
   destinationUrl?: string;
   libraryMediaId?: string;
   uploadedFile?: File | null;
@@ -1546,6 +1558,14 @@ export async function publishMetaCampaignBundle(params: {
   }
   const campaignId = campRes.id;
 
+  const normalizedPhone = params.callPhoneNumber?.trim()
+    ? normalizePhoneNumberForMeta(params.callPhoneNumber)
+    : "";
+  const isPhoneCallCampaign =
+    blueprint.campaign.objective === "Leads" && Boolean(normalizedPhone) && !params.leadFormId;
+  const useLeadGenForm =
+    blueprint.campaign.objective === "Leads" && Boolean(params.pageId && params.leadFormId);
+
   let adSetId: string | undefined;
   let creativeId: string | undefined;
   let adId: string | undefined;
@@ -1566,7 +1586,11 @@ export async function publishMetaCampaignBundle(params: {
     if (blueprint.adSet.gender === "Men") targeting.genders = [1];
     if (blueprint.adSet.gender === "Women") targeting.genders = [2];
     const placementLower = blueprint.adSet.placements.toLowerCase();
-    if (placementLower.includes("reels") && !placementLower.includes("feed")) {
+    if (isPhoneCallCampaign) {
+      targeting.publisher_platforms = ["facebook"];
+      targeting.facebook_positions = ["feed", "story"];
+      targeting.device_platforms = ["mobile"];
+    } else if (placementLower.includes("reels") && !placementLower.includes("feed")) {
       targeting.publisher_platforms = ["facebook", "instagram"];
       targeting.instagram_positions = ["reels", "story"];
       targeting.facebook_positions = ["facebook_reels", "story"];
@@ -1581,22 +1605,23 @@ export async function publishMetaCampaignBundle(params: {
       targeting.facebook_positions = ["feed", "facebook_reels", "story"];
     }
 
-    const useLeadGenForm =
-      blueprint.campaign.objective === "Leads" && Boolean(params.pageId && params.leadFormId);
-
     const adSetParams: Record<string, string> = {
       name: blueprint.adSet.name,
       campaign_id: campaignId,
       status: launchStatus,
       billing_event: "IMPRESSIONS",
-      optimization_goal: useLeadGenForm
-        ? "LEAD_GENERATION"
-        : blueprint.adSet.optimizationGoal === "Conversions"
-          ? "OFFSITE_CONVERSIONS"
-          : "LINK_CLICKS",
+      optimization_goal: isPhoneCallCampaign
+        ? "QUALITY_CALL"
+        : useLeadGenForm
+          ? "LEAD_GENERATION"
+          : blueprint.adSet.optimizationGoal === "Conversions"
+            ? "OFFSITE_CONVERSIONS"
+            : "LINK_CLICKS",
       targeting: JSON.stringify(targeting),
     };
-    if (useLeadGenForm) {
+    if (isPhoneCallCampaign) {
+      adSetParams.destination_type = "PHONE_CALL";
+    } else if (useLeadGenForm) {
       adSetParams.destination_type = "ON_AD";
     }
     if (params.startTimeIso) {
@@ -1622,7 +1647,7 @@ export async function publishMetaCampaignBundle(params: {
       adSetParams.daily_budget = budgetMinor;
       adSetParams.bid_strategy = "LOWEST_COST_WITHOUT_CAP";
     }
-    if (params.pageId && useLeadGenForm) {
+    if (params.pageId && (useLeadGenForm || isPhoneCallCampaign)) {
       adSetParams.promoted_object = JSON.stringify({ page_id: params.pageId });
     }
 
@@ -1693,24 +1718,28 @@ export async function publishMetaCampaignBundle(params: {
       return { campaignId, adSetId, uploadedMediaId, warnings };
     }
 
-    const { ctaType, adjustedFrom } = resolveMetaCtaType(
-      blueprint.adCreative.cta,
-      Boolean(params.leadFormId)
-    );
-    if (adjustedFrom) {
+    const resolvedCta = isPhoneCallCampaign
+      ? { ctaType: "CALL_NOW", adjustedFrom: undefined }
+      : resolveMetaCtaType(blueprint.adCreative.cta, Boolean(params.leadFormId));
+    const ctaType = resolvedCta.ctaType;
+    if (resolvedCta.adjustedFrom) {
       warnings.push(
-        `CTA "${adjustedFrom}" is not supported with Meta Instant Lead Forms, so the ad was created with "${ctaType === "GET_QUOTE" ? "Get Quote" : "Learn More"}".`
+        `CTA "${resolvedCta.adjustedFrom}" is not supported with Meta Instant Lead Forms, so the ad was created with "${ctaType === "GET_QUOTE" ? "Get Quote" : "Learn More"}".`
       );
     }
     const fallbackUrl =
       params.destinationUrl?.trim() || `https://www.facebook.com/${params.pageId}`;
-    const ctaValue = params.leadFormId
-      ? { lead_gen_form_id: params.leadFormId }
-      : { link: fallbackUrl };
+    const ctaValue = isPhoneCallCampaign
+      ? { phone_number: normalizedPhone }
+      : params.leadFormId
+        ? { lead_gen_form_id: params.leadFormId }
+        : { link: fallbackUrl };
 
     const objectStorySpec: Record<string, unknown> = {
       page_id: params.pageId,
-      ...(params.instagramId ? { instagram_user_id: params.instagramId } : {}),
+      ...(!isPhoneCallCampaign && params.instagramId
+        ? { instagram_user_id: params.instagramId }
+        : {}),
     };
 
     if (videoId) {

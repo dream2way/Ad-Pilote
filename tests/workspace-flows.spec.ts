@@ -200,7 +200,7 @@ test.describe("AdPilot(e) Expanded Workspace Flows", () => {
 
     await page.goto("/settings/integrations");
     await expect(page.getByRole("heading", { name: "Integration Settings" })).toBeVisible();
-    await page.getByRole("button", { name: /Auto-Sync Meta Insights/i }).click();
+    await page.getByRole("button", { name: /Auto-Sync Everything from Meta/i }).click();
     await page.getByRole("button", { name: "Save Integration Settings" }).click();
 
     await page.goto("/settings/notifications");

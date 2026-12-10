@@ -135,7 +135,7 @@ export const aiAnalyst = onRequest(
             '      "format": "Reel Video | Single Image | Carousel",',
             '      "primaryText": "Compelling pre-qualifying ad primary text tailored to offer & media (discourages fake clicks)",',
             '      "headline": "Short punchy headline",',
-            '      "cta": "Get Quote | Learn More | Sign Up | Shop Now | Book Now | Contact Us (for Leads with Instant Forms, use ONLY Get Quote, Learn More, or Sign Up — Meta rejects Contact Us/Shop Now/Book Now on Instant Forms)",',
+            '      "cta": "Get Quote | Learn More | Sign Up | Shop Now | Book Now | Contact Us | Call Now (for Leads with Instant Forms, use ONLY Get Quote, Learn More, or Sign Up; for Direct Phone Call (Call Now), use ONLY Call Now)",',
             '      "hookAnalysis": "Specific 3-second visual hook & buyer pre-qualification analysis for the current media file",',
             '      "creativeTweaks": ["tweak 1", "tweak 2", "tweak 3"],',
             '      "leadFormAdvice": "Exact recommendation on Higher Intent slider, SMS verification & qualifier question to block fake/sample leads",',
