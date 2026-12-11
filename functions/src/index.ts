@@ -1,11 +1,18 @@
-import { getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
 import { defineSecret } from "firebase-functions/params";
 import { onRequest } from "firebase-functions/v2/https";
+import {
+  ensureAdminApp,
+  getAdminDb,
+  getPlatformAiConfig,
+  getUserPlanId,
+  recordAiUsageEvent,
+  verifyAuthenticatedUser,
+  writePlatformLog,
+} from "./shared";
 
-if (getApps().length === 0) {
-  initializeApp();
-}
+export { billingWebhook, platformAdmin, telemetryIngest } from "./admin";
+
+ensureAdminApp();
 
 const geminiApiKey = defineSecret("GEMINI_API_KEY");
 
@@ -54,17 +61,19 @@ export const aiAnalyst = onRequest(
       return;
     }
 
-    const authHeader = req.headers.authorization || "";
-    const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    if (!idToken) {
-      res.status(401).json({ error: "Missing Firebase Auth token" });
-      return;
-    }
-
+    const startedAt = Date.now();
+    let callerUid = "";
+    let callerEmail = "";
     try {
-      await getAuth().verifyIdToken(idToken);
-    } catch {
-      res.status(401).json({ error: "Invalid or expired Firebase Auth token" });
+      const decoded = await verifyAuthenticatedUser(req);
+      callerUid = decoded.uid;
+      callerEmail = decoded.email ?? "";
+    } catch (authErr) {
+      const status =
+        typeof authErr === "object" && authErr !== null && "statusCode" in authErr
+          ? Number((authErr as { statusCode: number }).statusCode) || 401
+          : 401;
+      res.status(status).json({ error: "Invalid, disabled, or missing Firebase Auth token" });
       return;
     }
 
@@ -77,6 +86,60 @@ export const aiAnalyst = onRequest(
     }
     if (mode === "campaign_builder" && !body.campaignBrief) {
       res.status(400).json({ error: "campaignBrief is required in campaign_builder mode" });
+      return;
+    }
+
+    const aiConfig = await getPlatformAiConfig();
+    if (mode === "campaign_builder" && !aiConfig.campaignBuilderEnabled) {
+      await recordAiUsageEvent({
+        uid: callerUid,
+        email: callerEmail,
+        mode,
+        model: "policy-guardrail",
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        latencyMs: Date.now() - startedAt,
+        status: "blocked",
+        blockedReason: "campaign_builder_disabled",
+      });
+      res.status(403).json({ error: "Campaign builder AI is currently disabled by platform administrator" });
+      return;
+    }
+
+    const callerPlan = await getUserPlanId(callerUid);
+    const effectiveDailyLimit =
+      aiConfig.tierDailyLimits?.[callerPlan] ?? aiConfig.maxQueriesPerUserPerDay;
+
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const dailyUsageSnap = await getAdminDb()
+      .collection("aiUsageEvents")
+      .where("uid", "==", callerUid)
+      .where("dayKey", "==", todayKey)
+      .get()
+      .catch(() => null);
+    if (dailyUsageSnap && dailyUsageSnap.size >= effectiveDailyLimit) {
+      await recordAiUsageEvent({
+        uid: callerUid,
+        email: callerEmail,
+        mode,
+        model: "rate-limiter",
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        latencyMs: Date.now() - startedAt,
+        status: "blocked",
+        blockedReason: `daily_rate_limit_${callerPlan}`,
+      });
+      await writePlatformLog({
+        actorUid: callerUid,
+        actor: callerEmail || callerUid,
+        organization: "AI Analyst",
+        event: `Daily AI rate limit reached on ${callerPlan} tier (${effectiveDailyLimit} queries/day)`,
+        category: "ai",
+        severity: "Warning",
+      });
+      res.status(429).json({ error: `Daily AI query quota (${effectiveDailyLimit}/day on ${callerPlan}) reached.` });
       return;
     }
 
@@ -223,7 +286,7 @@ export const aiAnalyst = onRequest(
               contents: [{ role: "user", parts: requestParts }],
               generationConfig: {
                 temperature: mode === "campaign_builder" ? 0.3 : 0.2,
-                maxOutputTokens: 4096,
+                maxOutputTokens: Math.min(4096, Math.max(512, aiConfig.maxTokensPerRequest)),
                 responseMimeType: "application/json",
               },
             }),
@@ -298,6 +361,18 @@ export const aiAnalyst = onRequest(
 
       if (!ok || !geminiRes) {
         console.error(`Gemini API error (${lastErrStatus}):`, lastErrBody);
+        await recordAiUsageEvent({
+          uid: callerUid,
+          email: callerEmail,
+          mode,
+          model: usedModel,
+          promptTokens: 0,
+          completionTokens: 0,
+          totalTokens: 0,
+          latencyMs: Date.now() - startedAt,
+          status: "error",
+          blockedReason: `upstream_${lastErrStatus}`,
+        });
         res.status(502).json({
           error: `Gemini upstream error (${lastErrStatus})`,
         });
@@ -305,10 +380,52 @@ export const aiAnalyst = onRequest(
       }
 
       const payload = (await (geminiRes as Response).json()) as {
+        promptFeedback?: { blockReason?: string };
+        usageMetadata?: {
+          promptTokenCount?: number;
+          candidatesTokenCount?: number;
+          totalTokenCount?: number;
+        };
         candidates?: Array<{
+          finishReason?: string;
           content?: { parts?: Array<{ text?: string; thought?: boolean }> };
         }>;
       };
+
+      const promptTokens = Number(payload.usageMetadata?.promptTokenCount ?? 0);
+      const completionTokens = Number(payload.usageMetadata?.candidatesTokenCount ?? 0);
+      const totalTokens = Number(
+        payload.usageMetadata?.totalTokenCount ?? promptTokens + completionTokens
+      );
+      const blockReason =
+        payload.promptFeedback?.blockReason ||
+        (payload.candidates?.[0]?.finishReason === "SAFETY" ? "SAFETY" : undefined);
+
+      if (aiConfig.guardrailsEnabled && blockReason) {
+        await recordAiUsageEvent({
+          uid: callerUid,
+          email: callerEmail,
+          mode,
+          model: usedModel,
+          promptTokens,
+          completionTokens,
+          totalTokens,
+          latencyMs: Date.now() - startedAt,
+          status: "blocked",
+          blockedReason: blockReason,
+        });
+        await writePlatformLog({
+          actorUid: callerUid,
+          actor: callerEmail || callerUid,
+          organization: "AI Analyst",
+          event: `AI response blocked by safety guardrails (${blockReason})`,
+          category: "ai",
+          severity: "Warning",
+        });
+        res.status(422).json({ error: `AI request blocked by safety guardrails (${blockReason})` });
+        return;
+      }
+
       const parts = payload.candidates?.[0]?.content?.parts ?? [];
       const rawText = parts
         .filter((p) => !p.thought && typeof p.text === "string")
@@ -334,6 +451,18 @@ export const aiAnalyst = onRequest(
         parsed = { reply: recovered || "Unable to parse AI response." };
       }
 
+      await recordAiUsageEvent({
+        uid: callerUid,
+        email: callerEmail,
+        mode,
+        model: usedModel,
+        promptTokens,
+        completionTokens,
+        totalTokens,
+        latencyMs: Date.now() - startedAt,
+        status: "ok",
+      });
+
       res.status(200).json({
         reply: parsed.reply,
         recommendation: parsed.recommendation ?? undefined,
@@ -343,6 +472,18 @@ export const aiAnalyst = onRequest(
       });
     } catch (err) {
       console.error("aiAnalyst unexpected error:", err);
+      await recordAiUsageEvent({
+        uid: callerUid,
+        email: callerEmail,
+        mode,
+        model: "gemini-2.5-flash",
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        latencyMs: Date.now() - startedAt,
+        status: "error",
+        blockedReason: err instanceof Error ? err.message : "unknown_error",
+      });
       res.status(500).json({
         error: err instanceof Error ? err.message : "Failed to reach Gemini API",
       });

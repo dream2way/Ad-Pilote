@@ -8,8 +8,10 @@ import {
   BarChart3,
   Bell,
   Briefcase,
+  Building2,
   ChevronDown,
   Command,
+  Cpu,
   CreditCard,
   FileBarChart2,
   FolderOpen,
@@ -22,8 +24,11 @@ import {
   Menu,
   Megaphone,
   Moon,
+  Network,
   Plug,
+  ScrollText,
   Search,
+  Server,
   Settings,
   Shield,
   Sparkles,
@@ -82,6 +87,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
+    organizationQuota,
   } = useAdPilot();
 
   const [notifOpen, setNotifOpen] = React.useState(false);
@@ -154,10 +160,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         { label: "Security & Logs", href: "/security", icon: Shield, matchPrefixes: ["/security"] },
       ],
     },
+    ...(adminChecked && isPlatformAdmin
+      ? [
+          {
+            section: "PLATFORM ADMIN",
+            items: [
+              { label: "Admin Dashboard", href: "/admin", icon: Shield },
+              { label: "Platform Users", href: "/admin/users", icon: Users, matchPrefixes: ["/admin/users"] },
+              { label: "Organizations", href: "/admin/organizations", icon: Building2, matchPrefixes: ["/admin/organizations"] },
+              { label: "Subscriptions", href: "/admin/subscriptions", icon: CreditCard, matchPrefixes: ["/admin/subscriptions"] },
+              { label: "Meta API Usage", href: "/admin/api-usage", icon: Network, matchPrefixes: ["/admin/api-usage"] },
+              { label: "AI Usage", href: "/admin/ai-usage", icon: Cpu, matchPrefixes: ["/admin/ai-usage"] },
+              { label: "System Health", href: "/admin/system-health", icon: Server, matchPrefixes: ["/admin/system-health"] },
+              { label: "Platform Logs", href: "/admin/logs", icon: ScrollText, matchPrefixes: ["/admin/logs"] },
+            ],
+          } satisfies NavGroup,
+        ]
+      : []),
   ];
 
   const isActive = (item: NavItem) => {
-    if (item.href === "/") return pathname === "/";
+    if (item.href === "/" || item.href === "/admin") return pathname === item.href;
     if (item.href === "/automation") {
       return (
         pathname === "/automation" ||
@@ -720,6 +743,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 Return to Workspace
               </Link>
+            </div>
+          ) : !isAdminRoute && organizationQuota?.status === "Suspended" ? (
+            <div className="mx-auto max-w-lg rounded-xl border border-rose-200 bg-white p-6 text-center shadow-xs dark:border-rose-900/60 dark:bg-slate-900">
+              <Shield className="mx-auto h-8 w-8 text-rose-500" />
+              <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-white">
+                Organization Workspace Suspended
+              </h1>
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                Access to <strong>{organizationQuota.name || selectedAgency}</strong> has been temporarily
+                suspended by a platform administrator. Please contact support or billing to reactivate your account.
+              </p>
+              {isPlatformAdmin ? (
+                <Link
+                  href="/admin/organizations"
+                  className="mt-4 inline-flex h-9 items-center rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+                >
+                  Open Organization Management
+                </Link>
+              ) : null}
             </div>
           ) : (
             children

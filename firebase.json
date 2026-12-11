@@ -29,6 +29,22 @@
       {
         "source": "/api/ai-analyst",
         "function": "aiAnalyst"
+      },
+      {
+        "source": "/api/admin",
+        "function": "platformAdmin"
+      },
+      {
+        "source": "/api/admin/**",
+        "function": "platformAdmin"
+      },
+      {
+        "source": "/api/telemetry",
+        "function": "telemetryIngest"
+      },
+      {
+        "source": "/api/billing-webhook",
+        "function": "billingWebhook"
       }
     ]
   }

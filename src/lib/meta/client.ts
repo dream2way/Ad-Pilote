@@ -1,5 +1,6 @@
 import { formatShortDate, resolveDateWindow } from "@/lib/date-range";
 import { calculateCpl, roundCurrency } from "@/lib/format";
+import { recordMetaApiCall } from "@/lib/telemetry/client";
 import type {
   AdCreative,
   AdSet,
@@ -393,18 +394,59 @@ function formatGraphError(
     : `${fallbackPrefix} (${status})`;
 }
 
+async function trackedMetaJsonFetch<T>(
+  url: string,
+  init: RequestInit,
+  fallbackPrefix: string
+): Promise<T> {
+  const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const method = init.method ?? "GET";
+  try {
+    const res = await fetch(url, init);
+    const json = (await res.json()) as T & GraphErrorPayload;
+    const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt;
+    const isError = !res.ok || Boolean(json.error);
+    const errorMessage = isError ? formatGraphError(json, res.status, fallbackPrefix) : undefined;
+    recordMetaApiCall({
+      urlOrPath: url,
+      method,
+      statusCode: res.status,
+      latencyMs: elapsed,
+      isError,
+      errorMessage,
+      headers: res.headers,
+    });
+    if (isError) {
+      throw new Error(errorMessage);
+    }
+    return json;
+  } catch (err) {
+    if (err instanceof TypeError) {
+      const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt;
+      recordMetaApiCall({
+        urlOrPath: url,
+        method,
+        statusCode: 0,
+        latencyMs: elapsed,
+        isError: true,
+        errorMessage: err.message,
+      });
+    }
+    throw err;
+  }
+}
+
 async function graphGet<T>(path: string, accessToken: string): Promise<T> {
   const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${path}`;
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
+  return trackedMetaJsonFetch<T>(
+    url,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
     },
-  });
-  const json = (await res.json()) as T & GraphErrorPayload;
-  if (!res.ok || json.error) {
-    throw new Error(formatGraphError(json, res.status, "Meta Graph API error"));
-  }
-  return json;
+    "Meta Graph API error"
+  );
 }
 
 interface PaginatedGraphResponse<T> {
@@ -426,13 +468,13 @@ async function graphGetPaginated<T>(
   while (nextUrl && pageCount < maxPages) {
     const parsed = new URL(nextUrl);
     parsed.searchParams.delete("access_token");
-    const res = await fetch(parsed.toString(), {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    const json = (await res.json()) as PaginatedGraphResponse<T> & GraphErrorPayload;
-    if (!res.ok || json.error) {
-      throw new Error(formatGraphError(json, res.status, "Meta Graph API pagination error"));
-    }
+    const json = await trackedMetaJsonFetch<PaginatedGraphResponse<T>>(
+      parsed.toString(),
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+      "Meta Graph API pagination error"
+    );
     if (json.data) all.push(...json.data);
     nextUrl = json.paging?.next;
     pageCount += 1;
@@ -451,15 +493,14 @@ async function graphPost<T = { id?: string; success?: boolean }>(
     ...params,
     access_token: accessToken,
   });
-  const res = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${objectId}`, {
-    method: "POST",
-    body,
-  });
-  const json = (await res.json()) as T & GraphErrorPayload;
-  if (!res.ok || json.error) {
-    throw new Error(formatGraphError(json, res.status, "Meta Graph API update error"));
-  }
-  return json;
+  return trackedMetaJsonFetch<T>(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${objectId}`,
+    {
+      method: "POST",
+      body,
+    },
+    "Meta Graph API update error"
+  );
 }
 
 export async function updateMetaObjectOnGraph(
@@ -1414,16 +1455,16 @@ export async function uploadMetaAdImage(
   form.append("access_token", accessToken);
   form.append("filename", file, filename);
 
-  const res = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${cleanAccountId}/adimages`, {
-    method: "POST",
-    body: form,
-  });
-  const json = (await res.json()) as {
+  const json = await trackedMetaJsonFetch<{
     images?: Record<string, { hash?: string; url?: string }>;
-  } & GraphErrorPayload;
-  if (!res.ok || json.error) {
-    throw new Error(json.error?.message || `Meta Ad Image upload error (${res.status})`);
-  }
+  }>(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${cleanAccountId}/adimages`,
+    {
+      method: "POST",
+      body: form,
+    },
+    "Meta Ad Image upload error"
+  );
   const firstEntry = Object.values(json.images ?? {})[0];
   if (!firstEntry?.hash) {
     throw new Error("Meta did not return an image hash after uploading.");
@@ -1443,13 +1484,16 @@ export async function uploadMetaAdVideo(
   form.append("title", title);
   form.append("source", file, title);
 
-  const res = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${cleanAccountId}/advideos`, {
-    method: "POST",
-    body: form,
-  });
-  const json = (await res.json()) as { id?: string } & GraphErrorPayload;
-  if (!res.ok || json.error || !json.id) {
-    throw new Error(json.error?.message || `Meta Ad Video upload error (${res.status})`);
+  const json = await trackedMetaJsonFetch<{ id?: string }>(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${cleanAccountId}/advideos`,
+    {
+      method: "POST",
+      body: form,
+    },
+    "Meta Ad Video upload error"
+  );
+  if (!json.id) {
+    throw new Error("Meta did not return a video id after uploading.");
   }
   return { videoId: json.id };
 }

@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { CheckCircle2, CreditCard, Download } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { formatINR } from "@/lib/format";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
@@ -14,15 +15,24 @@ const PLAN_LABELS: Record<"free" | "pro" | "agency", string> = {
 };
 
 export default function BillingPlansPage() {
-  const { clients, selectedAgency, subscriptionPlan, showToast } = useAdPilot();
+  const {
+    clients,
+    adAccounts,
+    teamMembers,
+    selectedAgency,
+    subscriptionPlan,
+    organizationQuota,
+    tenantInvoices,
+    showToast,
+  } = useAdPilot();
 
-  const invoices: Array<{
-    id: string;
-    date: string;
-    plan: string;
-    amount: string;
-    status: string;
-  }> = [];
+  const invoices = tenantInvoices.map((inv) => ({
+    id: inv.invoiceNumber || inv.id,
+    date: inv.billingDate,
+    plan: inv.tier,
+    amount: formatINR(inv.amountInr),
+    status: inv.status,
+  }));
 
   return (
     <div className="space-y-5">
@@ -69,7 +79,17 @@ export default function BillingPlansPage() {
             </li>
             <li className="flex items-center gap-2">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              <span>Meta Marketing API v21.0 sync ready</span>
+              <span>
+                {adAccounts.filter((a) => !a.hidden).length}
+                {organizationQuota ? ` / ${organizationQuota.metaAccountLimit}` : ""} Meta ad account(s) connected
+              </span>
+            </li>
+            <li className="flex items-center gap-2">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              <span>
+                {teamMembers.length}
+                {organizationQuota ? ` / ${organizationQuota.seatLimit}` : ""} team seat(s) active
+              </span>
             </li>
           </ul>
         </div>
@@ -141,7 +161,10 @@ export default function BillingPlansPage() {
                     {inv.amount}
                   </td>
                   <td className="px-3 py-3.5">
-                    <StatusBadge label="Paid" variant="green" />
+                    <StatusBadge
+                      label={inv.status}
+                      variant={inv.status === "Paid" ? "green" : "amber"}
+                    />
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <button

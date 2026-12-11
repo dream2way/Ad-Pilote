@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { formatINR } from "@/lib/format";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
@@ -12,22 +13,32 @@ interface InvoiceRecord {
   id: string;
   billingDate: string;
   plan: string;
-  status: "Paid";
+  status: string;
   amount: string;
 }
-
-const INVOICES: InvoiceRecord[] = [];
 
 const PAGE_SIZE = 10;
 
 export default function PaymentHistoryPage() {
-  const { selectedAgency, showToast } = useAdPilot();
+  const { selectedAgency, tenantInvoices, showToast } = useAdPilot();
   const [page, setPage] = useState(1);
+
+  const invoices: InvoiceRecord[] = useMemo(
+    () =>
+      tenantInvoices.map((inv) => ({
+        id: inv.invoiceNumber || inv.id,
+        billingDate: inv.billingDate,
+        plan: inv.tier,
+        status: inv.status,
+        amount: formatINR(inv.amountInr),
+      })),
+    [tenantInvoices]
+  );
 
   const paginatedInvoices = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
-    return INVOICES.slice(start, start + PAGE_SIZE);
-  }, [page]);
+    return invoices.slice(start, start + PAGE_SIZE);
+  }, [invoices, page]);
 
   const handleDownloadInvoice = (invoice: InvoiceRecord) => {
     const summary = [
@@ -115,7 +126,10 @@ export default function PaymentHistoryPage() {
                   </td>
                   <td className="px-3 py-3.5 text-slate-700 dark:text-slate-300">{inv.plan}</td>
                   <td className="px-3 py-3.5">
-                    <StatusBadge label={inv.status} variant="green" />
+                    <StatusBadge
+                      label={inv.status}
+                      variant={inv.status === "Paid" ? "green" : "amber"}
+                    />
                   </td>
                   <td className="px-5 py-3.5">
                     <button
@@ -133,7 +147,7 @@ export default function PaymentHistoryPage() {
         </div>
 
         <PaginationBar
-          total={INVOICES.length}
+          total={invoices.length}
           page={page}
           pageSize={PAGE_SIZE}
           onPageChange={setPage}

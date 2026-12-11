@@ -24,6 +24,17 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Tenant organization & invoice records (written strictly by Cloud Functions Admin SDK)
+    match /organizations/{orgId} {
+      allow read: if request.auth != null && (resource.data.ownerUid == request.auth.uid || orgId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /platformInvoices/{invoiceId} {
+      allow read: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+      allow write: if false;
+    }
+
     // Deny everything else by default
     match /{document=**} {
       allow read, write: if false;

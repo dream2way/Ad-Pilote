@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, Coins, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
@@ -11,6 +11,7 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AIInsightsTabs } from "@/components/AIInsightsTabs";
 import { analyzeCampaignDiagnostics } from "@/lib/ai/engine";
 import { formatExactINR } from "@/lib/format";
+import { recordAutomatedAuditRun } from "@/lib/telemetry/client";
 
 export default function AICampaignAnalysisPage() {
   const { filteredCampaigns, appliedDiagnosticIds, applyDiagnosticFix } = useAdPilot();
@@ -22,6 +23,14 @@ export default function AICampaignAnalysisPage() {
   const diagnostics = summary.rows;
   const fatigueCount = summary.fatigueCount;
   const avgScore = summary.avgScore;
+  const lastAuditedCountRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (diagnostics.length > 0 && diagnostics.length !== lastAuditedCountRef.current) {
+      lastAuditedCountRef.current = diagnostics.length;
+      void recordAutomatedAuditRun(diagnostics.length, 16);
+    }
+  }, [diagnostics.length]);
 
   return (
     <div className="space-y-5">

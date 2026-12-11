@@ -1,9 +1,11 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { getFirebaseServices, isFirebaseConfigured } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
+import { recordAutomatedAuditRun } from "@/lib/telemetry/client";
+import type { PlatformInvoiceRecord } from "@/lib/admin/client";
 import {
   buildLocalCampaignBlueprint,
   buildLocalLiveReply,
@@ -112,6 +114,15 @@ export interface NotificationPreferenceItem {
 }
 
 export type SubscriptionPlanId = "free" | "pro" | "agency";
+
+export interface OrganizationQuotaInfo {
+  status: string;
+  seatLimit: number;
+  metaAccountLimit: number;
+  plan: string;
+  planId: SubscriptionPlanId;
+  name?: string;
+}
 
 interface PersistedState {
   selectedAgency?: string;
@@ -416,6 +427,8 @@ interface AdPilotContextValue extends PersistedState {
   showToast: (title: string, description?: string, variant?: ToastItem["variant"]) => void;
   dismissToast: (id: string) => void;
   resetDemoData: () => void;
+  organizationQuota: OrganizationQuotaInfo | null;
+  tenantInvoices: PlatformInvoiceRecord[];
 
   // Filtered views based on topbar client/account selectors
   filteredAccounts: MetaAdAccount[];
@@ -533,7 +546,7 @@ interface AdPilotContextValue extends PersistedState {
     campaignName: string,
     fix?: { actionType?: "pause" | "reduce_budget" | "scale_budget" | "inspect"; suggestedDailyBudget?: number }
   ) => void;
-  inviteTeamMember: (member: { name: string; email: string; role: TeamMember["role"]; assignedClients: string[] }) => TeamMember;
+  inviteTeamMember: (member: { name: string; email: string; role: TeamMember["role"]; assignedClients: string[] }) => TeamMember | null;
   updateTeamMemberRole: (id: string, role: TeamMember["role"], assignedClients?: string[]) => void;
   removeTeamMember: (id: string) => void;
   savePermissionMatrix: (rows: PermissionMatrixRow[]) => void;
@@ -556,6 +569,8 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   const firestoreHydratedUidRef = useRef<string | null>(null);
   const currentUidRef = useRef<string | null>(user?.uid ?? null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [organizationQuota, setOrganizationQuota] = useState<OrganizationQuotaInfo | null>(null);
+  const [tenantInvoices, setTenantInvoices] = useState<PlatformInvoiceRecord[]>([]);
 
   useEffect(() => {
     currentUidRef.current = user?.uid ?? null;
@@ -799,6 +814,50 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           );
         }
         firestoreHydratedUidRef.current = user.uid;
+
+        // Hydrate organization quotas, suspension state, and invoices for this tenant
+        try {
+          const [orgSnap, invSnap] = await Promise.all([
+            getDoc(doc(services.db, "organizations", user.uid)),
+            getDocs(
+              query(
+                collection(services.db, "platformInvoices"),
+                where("ownerUid", "==", user.uid)
+              )
+            ).catch(() => null),
+          ]);
+          if (!cancelled && orgSnap.exists()) {
+            const orgData = orgSnap.data() as Partial<OrganizationQuotaInfo>;
+            const nextPlanId: SubscriptionPlanId =
+              orgData.planId === "free" || orgData.planId === "pro" || orgData.planId === "agency"
+                ? orgData.planId
+                : "agency";
+            setOrganizationQuota({
+              status: orgData.status ?? "Active",
+              seatLimit: typeof orgData.seatLimit === "number" ? orgData.seatLimit : 25,
+              metaAccountLimit:
+                typeof orgData.metaAccountLimit === "number" ? orgData.metaAccountLimit : 25,
+              plan: orgData.plan ?? "Agency Suite",
+              planId: nextPlanId,
+              name: orgData.name,
+            });
+            if (clientState.subscriptionPlan !== nextPlanId) {
+              clientState = { ...clientState, subscriptionPlan: nextPlanId };
+              stateListeners.forEach((l) => l());
+            }
+          }
+          if (!cancelled && invSnap) {
+            const invList = invSnap.docs
+              .map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<PlatformInvoiceRecord, "id">),
+              }))
+              .sort((a, b) => (b.billingDate || "").localeCompare(a.billingDate || ""));
+            setTenantInvoices(invList);
+          }
+        } catch {
+          // Non-blocking: tenant continues with workspace defaults
+        }
       } catch {
         // Keep local cache active if Firestore is temporarily unreachable
         firestoreHydratedUidRef.current = user.uid;
@@ -1753,6 +1812,15 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     adAccountLabel,
     clientId,
   }) => {
+    const activeAccountsCount = state.adAccounts.filter((a) => !a.hidden).length;
+    if (organizationQuota && activeAccountsCount >= organizationQuota.metaAccountLimit) {
+      showToast(
+        "Meta account quota reached",
+        `Your ${organizationQuota.plan} plan allows up to ${organizationQuota.metaAccountLimit} Meta ad account(s). Contact your administrator to upgrade.`,
+        "warning"
+      );
+      return;
+    }
     const newId = `act_${Math.floor(100000000 + Math.random() * 899999999)}`;
     const matchedClient =
       state.clients.find((c) => c.id === clientId) ?? state.clients[0];
@@ -1877,6 +1945,20 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     tokenInfo,
     rememberToken = true,
   }) => {
+    const alreadyConnected = state.adAccounts.some((a) => a.id === account.id);
+    const activeAccountsCount = state.adAccounts.filter((a) => !a.hidden).length;
+    if (
+      !alreadyConnected &&
+      organizationQuota &&
+      activeAccountsCount >= organizationQuota.metaAccountLimit
+    ) {
+      showToast(
+        "Meta account quota reached",
+        `Your ${organizationQuota.plan} plan allows up to ${organizationQuota.metaAccountLimit} Meta ad account(s).`,
+        "warning"
+      );
+      return;
+    }
     const expectedUid = user?.uid ?? null;
     if (accessToken) {
       saveMetaSessionToken(accessToken, user?.uid, rememberToken);
@@ -2728,6 +2810,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     }
 
     const { patch } = executeCampaignAiAction(item.campaignId, actionType, suggestedDailyBudget);
+    void recordAutomatedAuditRun(1, 14);
 
     setState((prev) => {
       const hasAwaitingRow = prev.executionLogs.some(
@@ -3430,6 +3513,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     role,
     assignedClients,
   }) => {
+    if (organizationQuota && state.teamMembers.length >= organizationQuota.seatLimit) {
+      showToast(
+        "Team seat quota reached",
+        `Your ${organizationQuota.plan} plan includes up to ${organizationQuota.seatLimit} team seat(s). Contact your administrator to increase your seat limit.`,
+        "warning"
+      );
+      return null;
+    }
     const initials = name
       .split(" ")
       .map((p) => p[0])
@@ -3695,6 +3786,8 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         showToast,
         dismissToast,
         resetDemoData,
+        organizationQuota,
+        tenantInvoices,
         filteredAccounts,
         filteredCampaigns,
         filteredAdSets,
