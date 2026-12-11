@@ -562,13 +562,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   }, [user?.uid]);
 
   const persistToFirestore = useCallback(
-    (uid: string, nextState: PersistedState) => {
+    (uid: string, nextState: PersistedState, options?: { immediate?: boolean }) => {
       const services = getFirebaseServices();
       if (!services) return;
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
       }
-      saveTimerRef.current = setTimeout(() => {
+      const flush = () => {
         const cleanState = JSON.parse(JSON.stringify(nextState)) as PersistedState;
         void setDoc(
           doc(services.db, "workspaces", uid),
@@ -582,7 +583,12 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         ).catch(() => {
           // Firestore offline/permission fallback remains cached in user-scoped localStorage
         });
-      }, 250);
+      };
+      if (options?.immediate) {
+        flush();
+      } else {
+        saveTimerRef.current = setTimeout(flush, 250);
+      }
     },
     []
   );
@@ -621,19 +627,69 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const [clientSelection, setClientSelection] = useState<{ uid: string | null; id: string }>({
-    uid: user?.uid ?? null,
-    id: "all",
-  });
-  const [accountSelection, setAccountSelection] = useState<{ uid: string | null; id: string }>({
-    uid: user?.uid ?? null,
-    id: "all",
-  });
+  const [clientSelection, setClientSelection] = useState<{ uid: string | null; id: string } | null>(
+    null
+  );
+  const [accountSelection, setAccountSelection] = useState<{ uid: string | null; id: string } | null>(
+    null
+  );
   const currentScopeUid = user?.uid ?? null;
-  const selectedClientId = clientSelection.uid === currentScopeUid ? clientSelection.id : "all";
-  const selectedAccountId = accountSelection.uid === currentScopeUid ? accountSelection.id : "all";
-  const setSelectedClientId = (id: string) => setClientSelection({ uid: currentScopeUid, id });
-  const setSelectedAccountId = (id: string) => setAccountSelection({ uid: currentScopeUid, id });
+  const filterStorageKey = `adpilot_topbar_filters_${currentScopeUid ?? "anon"}`;
+
+  const readSessionFilter = (field: "clientId" | "accountId"): string => {
+    if (typeof window === "undefined" || !currentScopeUid) return "all";
+    try {
+      const raw = window.sessionStorage.getItem(filterStorageKey);
+      if (!raw) return "all";
+      const parsed = JSON.parse(raw) as { clientId?: string; accountId?: string };
+      return parsed[field] || "all";
+    } catch {
+      return "all";
+    }
+  };
+
+  const selectedClientId =
+    clientSelection && clientSelection.uid === currentScopeUid
+      ? clientSelection.id
+      : readSessionFilter("clientId");
+  const selectedAccountId =
+    accountSelection && accountSelection.uid === currentScopeUid
+      ? accountSelection.id
+      : readSessionFilter("accountId");
+  const setSelectedClientId = (id: string) => {
+    setClientSelection({ uid: currentScopeUid, id });
+    if (typeof window !== "undefined") {
+      try {
+        const prev = JSON.parse(window.sessionStorage.getItem(filterStorageKey) || "{}") as Record<
+          string,
+          unknown
+        >;
+        window.sessionStorage.setItem(
+          filterStorageKey,
+          JSON.stringify({ ...prev, clientId: id })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
+  const setSelectedAccountId = (id: string) => {
+    setAccountSelection({ uid: currentScopeUid, id });
+    if (typeof window !== "undefined") {
+      try {
+        const prev = JSON.parse(window.sessionStorage.getItem(filterStorageKey) || "{}") as Record<
+          string,
+          unknown
+        >;
+        window.sessionStorage.setItem(
+          filterStorageKey,
+          JSON.stringify({ ...prev, accountId: id })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -754,7 +810,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     };
   }, [user, firebaseConfigured]);
 
-  const setState = (updater: (prev: PersistedState) => PersistedState) => {
+  const setState = (
+    updater: (prev: PersistedState) => PersistedState,
+    options?: { immediate?: boolean }
+  ) => {
     const next = updater(getClientSnapshot());
     clientState = next;
     try {
@@ -764,7 +823,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     }
     stateListeners.forEach((l) => l());
     if (user && firestoreHydratedUidRef.current === user.uid) {
-      persistToFirestore(user.uid, next);
+      persistToFirestore(user.uid, next, options);
     }
   };
 
@@ -2129,27 +2188,30 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   const deleteCampaign = (id: string, options?: { silent?: boolean }) => {
     const target = state.campaigns.find((c) => c.id === id);
     if (!target) return;
-    setState((prev) => ({
-      ...prev,
-      campaigns: prev.campaigns.filter((c) => c.id !== id),
-      adSets: prev.adSets.filter((s) => s.campaignId !== id),
-      ads: prev.ads.filter((ad) => ad.campaignId !== id),
-      ...(options?.silent
-        ? {}
-        : {
-            securityLogs: [
-              {
-                id: `sec-${Date.now()}`,
-                timestamp: "Just now",
-                actor: "Workspace User",
-                event: `Deleted campaign draft ${target.name} (${id})`,
-                ipAddress: "—",
-                severity: "Info" as const,
-              },
-              ...prev.securityLogs,
-            ],
-          }),
-    }));
+    setState(
+      (prev) => ({
+        ...prev,
+        campaigns: prev.campaigns.filter((c) => c.id !== id),
+        adSets: prev.adSets.filter((s) => s.campaignId !== id),
+        ads: prev.ads.filter((ad) => ad.campaignId !== id),
+        ...(options?.silent
+          ? {}
+          : {
+              securityLogs: [
+                {
+                  id: `sec-${Date.now()}`,
+                  timestamp: "Just now",
+                  actor: "Workspace User",
+                  event: `Deleted campaign draft ${target.name} (${id})`,
+                  ipAddress: "—",
+                  severity: "Info" as const,
+                },
+                ...prev.securityLogs,
+              ],
+            }),
+      }),
+      { immediate: true }
+    );
     if (!options?.silent) {
       showToast("Draft deleted", `Removed "${target.name}" and its local ad set & ad.`);
     }

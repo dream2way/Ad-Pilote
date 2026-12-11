@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Megaphone, PauseCircle, PlayCircle, Plus, RefreshCw, Search, Sparkles, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
@@ -10,7 +11,18 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { cn, formatExactINR, formatIndianNumber, formatINR, roundCurrency } from "@/lib/format";
 
-export default function CampaignsPage() {
+type CampaignStatusFilter = "All Status" | "Active" | "Paused" | "Draft";
+
+const VALID_STATUS_FILTERS: ReadonlySet<string> = new Set([
+  "All Status",
+  "Active",
+  "Paused",
+  "Draft",
+]);
+
+function CampaignsPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const {
     filteredCampaigns,
     clients,
@@ -20,10 +32,32 @@ export default function CampaignsPage() {
     syncAllAccounts,
     syncingInsights,
   } = useAdPilot();
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"All Status" | "Active" | "Paused" | "Draft">(
-    "All Status"
-  );
+  const rawStatusParam = searchParams.get("status") ?? "";
+  const statusFilter: CampaignStatusFilter = VALID_STATUS_FILTERS.has(rawStatusParam)
+    ? (rawStatusParam as CampaignStatusFilter)
+    : "All Status";
+  const search = searchParams.get("q") ?? "";
+
+  const updateQueryParams = (nextStatus: CampaignStatusFilter, nextSearch: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextStatus === "All Status") {
+      params.delete("status");
+    } else {
+      params.set("status", nextStatus);
+    }
+    if (nextSearch.trim()) {
+      params.set("q", nextSearch);
+    } else {
+      params.delete("q");
+    }
+    const qs = params.toString();
+    router.replace(qs ? `/campaigns?${qs}` : "/campaigns", { scroll: false });
+  };
+
+  const setStatusFilter = (nextStatus: CampaignStatusFilter) =>
+    updateQueryParams(nextStatus, search);
+  const setSearch = (nextSearch: string) => updateQueryParams(statusFilter, nextSearch);
+
   const [confirmDeleteDraft, setConfirmDeleteDraft] = useState<{ id: string; name: string } | null>(
     null
   );
@@ -325,5 +359,13 @@ export default function CampaignsPage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+export default function CampaignsPage() {
+  return (
+    <Suspense fallback={null}>
+      <CampaignsPageContent />
+    </Suspense>
   );
 }
