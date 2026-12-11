@@ -964,6 +964,7 @@ interface RawAd {
         message?: string;
         name?: string;
         child_attachments?: unknown[];
+        call_to_action?: { type?: string; value?: { link?: string } };
       };
       video_data?: {
         message?: string;
@@ -1045,7 +1046,10 @@ export async function fetchMetaAds(
         raw.name ||
         "",
       destinationUrl:
-        story?.link_data?.link || story?.video_data?.call_to_action?.value?.link || "",
+        story?.link_data?.call_to_action?.value?.link ||
+        story?.video_data?.call_to_action?.value?.link ||
+        story?.link_data?.link ||
+        "",
       cta:
         raw.creative?.call_to_action_type ||
         story?.video_data?.call_to_action?.type ||
@@ -1474,10 +1478,11 @@ function mapCtaToMetaApi(cta: string): string {
 }
 
 function normalizePhoneNumberForMeta(raw: string): string {
-  const cleaned = raw.replace(/[^\d+]/g, "");
-  if (!cleaned) return "";
-  if (cleaned.startsWith("+")) return cleaned;
-  const digits = cleaned.replace(/\D/g, "");
+  const trimmed = raw.trim();
+  const digits = trimmed.replace(/\D/g, "");
+  if (!digits) return "";
+  if (trimmed.startsWith("+")) return `+${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `+91${digits.slice(1)}`;
   if (digits.length === 10) return `+91${digits}`;
   return `+${digits}`;
 }
@@ -1807,7 +1812,7 @@ export async function publishMetaCampaignBundle(params: {
     const fallbackUrl =
       params.destinationUrl?.trim() || `https://www.facebook.com/${params.pageId}`;
     const ctaValue = isPhoneCallCampaign
-      ? { phone_number: normalizedPhone }
+      ? { link: `tel:${normalizedPhone}` }
       : params.leadFormId
         ? { lead_gen_form_id: params.leadFormId }
         : { link: fallbackUrl };
