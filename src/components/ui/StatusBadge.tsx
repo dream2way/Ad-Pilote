@@ -64,6 +64,7 @@ const AUTO_STATUS_MAP: Record<string, { variant: BadgeVariant; dot?: string }> =
   "Budget Alert": { variant: "amber" },
   "AI Insight": { variant: "peach" },
   Integration: { variant: "red" },
+  Workspace: { variant: "blue" },
   Unread: { variant: "blue" },
   "Action Needed": { variant: "red" },
   Read: { variant: "slate" },

@@ -271,6 +271,65 @@ function reconcileAccountEntities(params: {
   return { campaigns, adSets, ads };
 }
 
+const LOW_FUND_THRESHOLD = 50;
+
+function formatFundValue(amount: number, currency: string): string {
+  const code = currency.split(/\s+/)[0]?.toUpperCase() || "INR";
+  return code === "INR"
+    ? `₹${amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : `${code} ${amount.toFixed(2)}`;
+}
+
+function reconcileLowFundNotifications(
+  accounts: MetaAdAccount[],
+  existingNotifications: AppNotification[]
+): { notifications: AppNotification[]; newlyAlerted: MetaAdAccount[] } {
+  const newlyAlerted: MetaAdAccount[] = [];
+  const recoveredPrefixes = new Set(
+    accounts
+      .filter((a) => !a.hidden && typeof a.adsFund === "number" && a.adsFund >= LOW_FUND_THRESHOLD)
+      .map((a) => `notif-lowfund-${a.id}-`)
+  );
+
+  let nextNotifications = existingNotifications.map((n) => {
+    for (const prefix of recoveredPrefixes) {
+      if (!n.read && n.id.startsWith(prefix)) {
+        return { ...n, read: true };
+      }
+    }
+    return n;
+  });
+
+  const additions: AppNotification[] = [];
+  for (const acc of accounts) {
+    if (acc.hidden) continue;
+    if (typeof acc.adsFund !== "number" || acc.adsFund >= LOW_FUND_THRESHOLD) continue;
+    const prefix = `notif-lowfund-${acc.id}-`;
+    const alreadyUnread = nextNotifications.some((n) => !n.read && n.id.startsWith(prefix));
+    if (alreadyUnread) continue;
+
+    const fundLabel = formatFundValue(acc.adsFund, acc.currency);
+    const thresholdLabel = acc.currency.toUpperCase().startsWith("INR") ? "₹50" : "50";
+    additions.push({
+      id: `${prefix}${Date.now()}`,
+      title: `Low Fund Alert (${fundLabel}): ${acc.clientName} (Client ID: ${acc.clientId}) · ${acc.id}`,
+      description: `Remaining Ads Fund is below ${thresholdLabel} (${fundLabel}) for ${acc.clientName} (ID: ${acc.clientId}) on ${acc.id}. Add funds to avoid delivery pause.`,
+      category: "Budget Alert",
+      client: `${acc.clientName} (${acc.clientId})`,
+      timeAgo: "Just now",
+      read: false,
+      statusLabel: "Action Needed",
+      href: `/ad-accounts/detail?id=${acc.id}`,
+    });
+    newlyAlerted.push(acc);
+  }
+
+  if (additions.length > 0) {
+    nextNotifications = [...additions, ...nextNotifications];
+  }
+  return { notifications: nextNotifications, newlyAlerted };
+}
+
 function getClientSnapshot(): PersistedState {
   if (!storageLoaded && typeof window !== "undefined") {
     storageLoaded = true;
@@ -279,7 +338,12 @@ function getClientSnapshot(): PersistedState {
         const saved = window.localStorage.getItem(STORAGE_KEY);
         if (saved) {
           const parsed = JSON.parse(saved) as Partial<PersistedState>;
-          clientState = { ...SERVER_SNAPSHOT, ...parsed };
+          const hydrated = { ...SERVER_SNAPSHOT, ...parsed };
+          const { notifications } = reconcileLowFundNotifications(
+            hydrated.adAccounts,
+            hydrated.notifications
+          );
+          clientState = { ...hydrated, notifications };
         }
       } catch {
         // Ignore storage read errors
@@ -590,7 +654,12 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       const cached = window.localStorage.getItem(uidKey);
       if (cached) {
         const parsed = JSON.parse(cached) as Partial<PersistedState>;
-        clientState = { ...getInitialPersistedState(), ...parsed };
+        const hydrated = { ...getInitialPersistedState(), ...parsed };
+        const { notifications: checkedNotifications } = reconcileLowFundNotifications(
+          hydrated.adAccounts,
+          hydrated.notifications
+        );
+        clientState = { ...hydrated, notifications: checkedNotifications };
         if (clientState.integrationSettings?.metaAccessToken) {
           saveMetaSessionToken(clientState.integrationSettings.metaAccessToken, user.uid);
         }
@@ -621,7 +690,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           };
           if (data.state) {
             const initial = getInitialPersistedState();
-            const merged: PersistedState = {
+            const rawMerged: PersistedState = {
               ...initial,
               ...data.state,
               integrationSettings: {
@@ -633,6 +702,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                 ...(data.state.workspacePreferences ?? {}),
               },
               selectedAgency: data.state.selectedAgency ?? data.selectedAgency ?? "AdPilot Workspace",
+            };
+            const { notifications: checkedNotifications } = reconcileLowFundNotifications(
+              rawMerged.adAccounts,
+              rawMerged.notifications
+            );
+            const merged: PersistedState = {
+              ...rawMerged,
+              notifications: checkedNotifications,
             };
             clientState = merged;
             if (merged.integrationSettings?.metaAccessToken) {
@@ -967,12 +1044,26 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       clients: [created, ...prev.clients],
+      notifications: [
+        {
+          id: `notif-client-${created.id}-${Date.now()}`,
+          title: `New Client Added: ${created.name} (ID: ${created.id})`,
+          description: `${created.legalName || created.name} · ${created.industry} added to workspace.`,
+          category: "Workspace",
+          client: `${created.name} (${created.id})`,
+          timeAgo: "Just now",
+          read: false,
+          statusLabel: "Unread",
+          href: `/clients/detail?id=${created.id}`,
+        },
+        ...prev.notifications,
+      ],
       securityLogs: [
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
           actor: "Workspace User",
-          event: `Created isolated client workspace: ${created.name}`,
+          event: `Created isolated client workspace: ${created.name} (${created.id})`,
           ipAddress: "—",
           severity: "Info",
         },
@@ -1196,30 +1287,36 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                       10
                   ) / 10
                 : 0;
+            const nextAccounts = prev.adAccounts.map((acc) =>
+              acc.id === accountId
+                ? {
+                    ...acc,
+                    lastSync: "Just now",
+                    permissionStatus: "Healthy" as const,
+                    spend30d: totalSpend,
+                    activeCampaigns: synced.campaigns.filter((c) => c.status === "Active").length,
+                    ...(synced.accountFunds
+                      ? {
+                          adsFund: synced.accountFunds.adsFund,
+                          balance: synced.accountFunds.balance,
+                          isPrepayAccount: synced.accountFunds.isPrepayAccount,
+                          fundingSourceDisplay: synced.accountFunds.fundingSourceDisplay,
+                          accountStatusCode: synced.accountFunds.accountStatusCode,
+                          monthlySpendCap:
+                            synced.accountFunds.monthlySpendCap ?? acc.monthlySpendCap,
+                        }
+                      : {}),
+                  }
+                : acc
+            );
+            const { notifications: nextNotifications } = reconcileLowFundNotifications(
+              nextAccounts,
+              prev.notifications
+            );
             return {
               ...prev,
-              adAccounts: prev.adAccounts.map((acc) =>
-                acc.id === accountId
-                  ? {
-                      ...acc,
-                      lastSync: "Just now",
-                      permissionStatus: "Healthy",
-                      spend30d: totalSpend,
-                      activeCampaigns: synced.campaigns.filter((c) => c.status === "Active").length,
-                      ...(synced.accountFunds
-                        ? {
-                            adsFund: synced.accountFunds.adsFund,
-                            balance: synced.accountFunds.balance,
-                            isPrepayAccount: synced.accountFunds.isPrepayAccount,
-                            fundingSourceDisplay: synced.accountFunds.fundingSourceDisplay,
-                            accountStatusCode: synced.accountFunds.accountStatusCode,
-                            monthlySpendCap:
-                              synced.accountFunds.monthlySpendCap ?? acc.monthlySpendCap,
-                          }
-                        : {}),
-                    }
-                  : acc
-              ),
+              adAccounts: nextAccounts,
+              notifications: nextNotifications,
               campaigns: reconciled.campaigns,
               adSets: reconciled.adSets,
               ads: reconciled.ads,
@@ -1259,6 +1356,19 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
               ],
             };
           });
+          if (
+            typeof synced.accountFunds?.adsFund === "number" &&
+            synced.accountFunds.adsFund < LOW_FUND_THRESHOLD &&
+            (!silent ||
+              existingAccount.adsFund === undefined ||
+              existingAccount.adsFund >= LOW_FUND_THRESHOLD)
+          ) {
+            showToast(
+              "Low Ads Fund Alert (< 50)",
+              `${existingAccount.clientName} (${existingAccount.clientId}) · ${accountId} remaining fund: ${formatFundValue(synced.accountFunds.adsFund, existingAccount.currency)}.`,
+              "warning"
+            );
+          }
           if (!silent) {
             showToast(
               "Full Meta Sync Complete",
@@ -1785,10 +1895,15 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         prevAdSets: prev.adSets,
         prevAds: prev.ads,
       });
+      const { notifications: nextNotifications } = reconcileLowFundNotifications(
+        nextAccounts,
+        prev.notifications
+      );
 
       return {
         ...prev,
         adAccounts: nextAccounts,
+        notifications: nextNotifications,
         campaigns: reconciled.campaigns,
         adSets: reconciled.adSets,
         ads: reconciled.ads,
@@ -1851,6 +1966,13 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       "Meta Account Connected",
       `${newAccount.name}: ${synced.campaigns.length} campaigns, ${synced.adSets.length} ad sets, ${synced.ads.length} ads, ${synced.mediaAssets.length} media, ${synced.leads.length} leads.`
     );
+    if (typeof newAccount.adsFund === "number" && newAccount.adsFund < LOW_FUND_THRESHOLD) {
+      showToast(
+        "Low Ads Fund Alert (< 50)",
+        `${newAccount.clientName} (${newAccount.clientId}) · ${newAccount.id} remaining fund: ${formatFundValue(newAccount.adsFund, newAccount.currency)}.`,
+        "warning"
+      );
+    }
   };
 
   const updateIntegrationSettings = (patch: Partial<IntegrationSettings>) => {

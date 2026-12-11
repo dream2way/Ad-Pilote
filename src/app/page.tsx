@@ -555,6 +555,10 @@ export default function OverviewPage() {
                   icon: Activity,
                   style: "bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400",
                 },
+                Workspace: {
+                  icon: Users,
+                  style: "bg-blue-50 text-[#1456db] dark:bg-blue-950/60 dark:text-blue-400",
+                },
               }[item.category];
               const Icon = categoryMeta.icon;
               const badgeStyle = categoryMeta.style;

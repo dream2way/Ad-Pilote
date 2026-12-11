@@ -318,7 +318,7 @@ export interface AppNotification {
   id: string;
   title: string;
   description: string;
-  category: "New Leads" | "Budget Alert" | "AI Insight" | "Integration";
+  category: "New Leads" | "Budget Alert" | "AI Insight" | "Integration" | "Workspace";
   client?: string;
   timeAgo: string;
   read: boolean;
