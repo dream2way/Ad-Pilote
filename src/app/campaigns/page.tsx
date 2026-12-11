@@ -16,12 +16,16 @@ export default function CampaignsPage() {
     clients,
     toggleCampaignStatus,
     duplicateCampaign,
+    deleteCampaign,
     syncAllAccounts,
     syncingInsights,
   } = useAdPilot();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All Status" | "Active" | "Paused" | "Draft">(
     "All Status"
+  );
+  const [confirmDeleteDraft, setConfirmDeleteDraft] = useState<{ id: string; name: string } | null>(
+    null
   );
 
   const visible = useMemo(() => {
@@ -260,6 +264,15 @@ export default function CampaignsPage() {
                         >
                           {c.status === "Active" ? "Pause" : "Resume"}
                         </button>
+                        {c.status === "Draft" ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDraft({ id: c.id, name: c.name })}
+                            className="font-medium text-rose-600 hover:underline dark:text-rose-400"
+                          >
+                            Delete
+                          </button>
+                        ) : null}
                       </div>
                     </td>
                   </tr>
@@ -278,6 +291,39 @@ export default function CampaignsPage() {
 
         <PaginationBar total={visible.length} />
       </div>
+
+      {confirmDeleteDraft ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Delete Draft &ldquo;{confirmDeleteDraft.name}&rdquo;?
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              This removes the saved local draft ({confirmDeleteDraft.id}) along with its draft ad
+              set and ad creative from AdPilot.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteDraft(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  deleteCampaign(confirmDeleteDraft.id);
+                  setConfirmDeleteDraft(null);
+                }}
+                className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                Delete Draft
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

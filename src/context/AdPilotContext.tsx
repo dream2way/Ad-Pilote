@@ -486,7 +486,7 @@ interface AdPilotContextValue extends PersistedState {
   updateCampaign: (id: string, patch: Partial<Campaign>) => void;
   toggleCampaignStatus: (id: string) => void;
   duplicateCampaign: (id: string) => Campaign | null;
-  deleteCampaign: (id: string) => void;
+  deleteCampaign: (id: string, options?: { silent?: boolean }) => void;
   addAdSet: (adSet: Omit<AdSet, "id" | "spent" | "reach" | "impressions" | "clicks" | "results" | "resultsLabel" | "cpl" | "ctr">) => AdSet;
   updateAdSet: (id: string, patch: Partial<AdSet>) => void;
   toggleAdSetStatus: (id: string) => void;
@@ -2126,7 +2126,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     return copy;
   };
 
-  const deleteCampaign = (id: string) => {
+  const deleteCampaign = (id: string, options?: { silent?: boolean }) => {
     const target = state.campaigns.find((c) => c.id === id);
     if (!target) return;
     setState((prev) => ({
@@ -2134,7 +2134,25 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       campaigns: prev.campaigns.filter((c) => c.id !== id),
       adSets: prev.adSets.filter((s) => s.campaignId !== id),
       ads: prev.ads.filter((ad) => ad.campaignId !== id),
+      ...(options?.silent
+        ? {}
+        : {
+            securityLogs: [
+              {
+                id: `sec-${Date.now()}`,
+                timestamp: "Just now",
+                actor: "Workspace User",
+                event: `Deleted campaign draft ${target.name} (${id})`,
+                ipAddress: "—",
+                severity: "Info" as const,
+              },
+              ...prev.securityLogs,
+            ],
+          }),
     }));
+    if (!options?.silent) {
+      showToast("Draft deleted", `Removed "${target.name}" and its local ad set & ad.`);
+    }
   };
 
   const addAdSet: AdPilotContextValue["addAdSet"] = (input) => {

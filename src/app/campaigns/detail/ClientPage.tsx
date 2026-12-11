@@ -1,9 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { BarChart3, Pause, Pencil, Play, Sparkles, TrendingDown, Users, Wallet } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { BarChart3, Pause, Pencil, Play, Sparkles, Trash2, TrendingDown, Users, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -12,9 +12,11 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { formatExactINR, formatINR } from "@/lib/format";
 
 export default function CampaignDetailsPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const id = searchParams.get("id");
-  const { campaigns, adSets, toggleCampaignStatus } = useAdPilot();
+  const { campaigns, adSets, toggleCampaignStatus, deleteCampaign } = useAdPilot();
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const campaign = id ? campaigns.find((c) => c.id === id) : campaigns[0];
 
@@ -92,6 +94,16 @@ export default function CampaignDetailsPage() {
               <Sparkles className="h-3.5 w-3.5" />
               <span>Edit in AI Builder</span>
             </Link>
+          ) : null}
+          {campaign.status === "Draft" ? (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-900 dark:text-rose-400"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete Draft</span>
+            </button>
           ) : null}
           <Link
             href={`/campaigns/edit?id=${campaign.id}`}
@@ -215,6 +227,40 @@ export default function CampaignDetailsPage() {
 
         <PaginationBar total={childAdSets.length} />
       </div>
+
+      {confirmDelete ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Delete Draft &ldquo;{campaign.name}&rdquo;?
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              This removes the saved local draft ({campaign.id}) along with its draft ad set and ad
+              creative from AdPilot.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  deleteCampaign(campaign.id);
+                  setConfirmDelete(false);
+                  router.push("/campaigns");
+                }}
+                className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                Delete Draft
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

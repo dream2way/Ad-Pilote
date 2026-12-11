@@ -897,7 +897,7 @@ export function AiCampaignBuilder({ draftId, onApplyToWizard }: AiCampaignBuilde
       });
 
       if (result.campaignId && savedDraftId && savedDraftId.startsWith("cmp_")) {
-        deleteCampaign(savedDraftId);
+        deleteCampaign(savedDraftId, { silent: true });
         setSavedDraftId(null);
       }
 
