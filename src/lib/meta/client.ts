@@ -877,6 +877,9 @@ interface RawAdSet {
     genders?: number[];
     geo_locations?: { countries?: string[] };
     publisher_platforms?: string[];
+    facebook_positions?: string[];
+    instagram_positions?: string[];
+    device_platforms?: string[];
   };
   insights?: { data?: RawInsight[] };
 }
@@ -912,8 +915,27 @@ export async function fetchMetaAdSets(
     const ageRange = `${raw.targeting?.age_min ?? 18}–${raw.targeting?.age_max ?? 65}+`;
     const genderCode = raw.targeting?.genders?.[0];
     const gender = genderCode === 1 ? "Men" : genderCode === 2 ? "Women" : "All";
-    const placement =
-      raw.targeting?.publisher_platforms?.join(", ") || "Advantage+ Placements";
+    const platforms = raw.targeting?.publisher_platforms ?? [];
+    const fbPos = raw.targeting?.facebook_positions ?? [];
+    const igPos = raw.targeting?.instagram_positions ?? [];
+    const devices = raw.targeting?.device_platforms ?? [];
+    let placement = platforms.join(", ") || "Advantage+ Placements";
+    if (platforms.length > 0) {
+      const hasFb = platforms.includes("facebook");
+      const hasIg = platforms.includes("instagram");
+      const channelLabel =
+        hasFb && hasIg
+          ? "FB & IG"
+          : hasFb
+            ? devices.includes("mobile") && !devices.includes("desktop")
+              ? "Facebook Mobile"
+              : "Facebook"
+            : hasIg
+              ? "Instagram"
+              : platforms.join(", ");
+      const posList = Array.from(new Set([...fbPos, ...igPos]));
+      placement = posList.length > 0 ? `${channelLabel} (${posList.join(", ")})` : channelLabel;
+    }
 
     return {
       id: raw.id,

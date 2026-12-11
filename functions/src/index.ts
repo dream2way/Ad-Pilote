@@ -230,7 +230,7 @@ export const aiAnalyst = onRequest(
           }
         );
 
-      const candidateModels = ["gemini-3.8-flash"];
+      const candidateModels = ["gemini-2.5-flash"];
       let usedModel = candidateModels[0];
       let geminiRes: Response | null = null;
       let lastErrStatus = 0;

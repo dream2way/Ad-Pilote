@@ -156,7 +156,13 @@ export default function AdSetsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {visibleAdSets.map((set) => (
+              {visibleAdSets.map((set) => {
+                const parentCamp = campaigns.find((c) => c.id === set.campaignId);
+                const cboBudget =
+                  set.dailyBudget <= 0 && parentCamp?.cboEnabled && parentCamp.dailyBudget > 0
+                    ? parentCamp.dailyBudget
+                    : null;
+                return (
                 <tr key={set.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold">
                     <Link
@@ -183,7 +189,9 @@ export default function AdSetsPage() {
                     {set.optimizationGoal}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(set.dailyBudget, Number.isInteger(set.dailyBudget) ? 0 : 2)}/d
+                    {cboBudget !== null
+                      ? `CBO (${formatINR(cboBudget, Number.isInteger(cboBudget) ? 0 : 2)}/d)`
+                      : `${formatINR(set.dailyBudget, Number.isInteger(set.dailyBudget) ? 0 : 2)}/d`}
                   </td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
                     {formatExactINR(set.spent)}
@@ -192,7 +200,8 @@ export default function AdSetsPage() {
                     {set.resultsLabel}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
               {visibleAdSets.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-5 py-8 text-center text-xs text-slate-500">

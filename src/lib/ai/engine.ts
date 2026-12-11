@@ -712,6 +712,14 @@ function analyzeBestRunSchedule(
   };
 }
 
+function trimAtWordBoundary(text: string, maxLen: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  const slice = trimmed.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(" ");
+  return (lastSpace >= Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice).trim();
+}
+
 export function buildLocalCampaignBlueprint(
   brief: AiCampaignBrief,
   snapshot: WorkspaceAISnapshot
@@ -731,10 +739,16 @@ export function buildLocalCampaignBlueprint(
       : diagnostics.blendedCpl > 0
         ? diagnostics.blendedCpl
         : 15;
+  const targetCplVal = brief.targetCpl ?? 0;
+  const minFloor = targetCplVal > 0 ? Math.max(1, targetCplVal) : 5;
   const targetFloor = roundCurrency(
-    Math.max(5, Math.min(brief.targetCpl || baselineCpl * 0.85, baselineCpl * 0.88))
+    Math.max(minFloor, Math.min(targetCplVal || baselineCpl * 0.85, baselineCpl * 0.88))
   );
-  const targetCeil = roundCurrency(Math.max(targetFloor + 1.5, baselineCpl * 1.02));
+  const targetCeil = roundCurrency(
+    targetCplVal > 0
+      ? Math.max(targetFloor + 1.5, Math.min(targetCplVal * 1.35, baselineCpl * 1.02))
+      : Math.max(targetFloor + 1.5, baselineCpl * 1.02)
+  );
   const dailyBudget =
     brief.budgetType === "Lifetime Budget"
       ? roundCurrency(Math.max(500, brief.budgetAmount / 7))
@@ -834,8 +848,8 @@ export function buildLocalCampaignBlueprint(
         ? `Direct Factory Enquiry in ${brief.locations || "your area"}: ${cleanOffer}. Tap 'Call Now' to speak directly with our team for exact sizes, pricing & fast delivery.`
         : `Serious enquiries only in ${brief.locations || "your area"}: ${cleanOffer}. Confirm your ${qualifierHint.toLowerCase()} inside the form to get exact pricing & priority callback — no spam.`,
       headline: isDirectCall
-        ? `${cleanOffer.slice(0, 42)}${cleanOffer.length > 42 ? "..." : ""} — Call Direct`
-        : `${cleanOffer.slice(0, 44)}${cleanOffer.length > 44 ? "..." : ""} — Get Verified Quote`,
+        ? `${trimAtWordBoundary(cleanOffer, 42)} — Call Direct`
+        : `${trimAtWordBoundary(cleanOffer, 44)} — Get Verified Quote`,
       cta,
       hookAnalysis: isReel
         ? `For ${brief.media.filename || "this Reel"} (${brief.media.durationSeconds ? `${brief.media.durationSeconds}s, ` : ""}${brief.media.dimensions || "9:16"}), state WHO this is for + starting price/offer in the first 3 seconds (${topCtrAd ? `matching ${topCtrAd.name}'s ${topCtrAd.ctr.toFixed(2)}% CTR pacing` : "strong hook"}) so non-buyers scroll away.`

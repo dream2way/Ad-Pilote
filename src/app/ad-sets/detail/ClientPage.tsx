@@ -23,9 +23,9 @@ import { formatExactINR, formatINR } from "@/lib/format";
 export default function AdSetDetailsPage() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id");
-  const { adSets, ads, updateAdSet, toggleAdSetStatus } = useAdPilot();
+  const { adSets, ads, campaigns, updateAdSet, toggleAdSetStatus } = useAdPilot();
 
-  const adSet = adSets.find((s) => s.id === id) ?? adSets[0];
+  const adSet = id ? adSets.find((s) => s.id === id) : adSets[0];
 
   const [editOpen, setEditOpen] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState(String(adSet?.dailyBudget ?? 0));
@@ -36,7 +36,7 @@ export default function AdSetDetailsPage() {
   if (!adSet) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-        No ad set found.{" "}
+        {id ? `Ad Set "${id}" was not found.` : "No ad set found."}{" "}
         <Link href="/ad-sets" className="font-semibold text-[#1456db] hover:underline">
           Back to Ad Sets
         </Link>
@@ -67,6 +67,12 @@ export default function AdSetDetailsPage() {
     });
     setEditOpen(false);
   };
+
+  const parentCampaign = campaigns.find((c) => c.id === adSet.campaignId);
+  const cboDailyBudget =
+    adSet.dailyBudget <= 0 && parentCampaign?.cboEnabled && parentCampaign.dailyBudget > 0
+      ? parentCampaign.dailyBudget
+      : null;
 
   return (
     <div className="space-y-5">
@@ -134,7 +140,11 @@ export default function AdSetDetailsPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Daily Budget"
-          value={formatINR(adSet.dailyBudget, Number.isInteger(adSet.dailyBudget) ? 0 : 2)}
+          value={
+            cboDailyBudget !== null
+              ? `CBO (${formatINR(cboDailyBudget, Number.isInteger(cboDailyBudget) ? 0 : 2)})`
+              : formatINR(adSet.dailyBudget, Number.isInteger(adSet.dailyBudget) ? 0 : 2)
+          }
           icon={<CreditCard className="h-4 w-4" />}
         />
         <KpiCard

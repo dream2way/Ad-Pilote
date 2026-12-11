@@ -16,12 +16,12 @@ export default function CampaignDetailsPage() {
   const id = searchParams.get("id");
   const { campaigns, adSets, toggleCampaignStatus } = useAdPilot();
 
-  const campaign = campaigns.find((c) => c.id === id) ?? campaigns[0];
+  const campaign = id ? campaigns.find((c) => c.id === id) : campaigns[0];
 
   if (!campaign) {
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-        No campaign found.{" "}
+        {id ? `Campaign "${id}" was not found or was replaced by a live Meta sync.` : "No campaign found."}{" "}
         <Link href="/campaigns" className="font-semibold text-[#1456db] hover:underline">
           Back to Campaigns
         </Link>
@@ -30,6 +30,24 @@ export default function CampaignDetailsPage() {
   }
 
   const childAdSets = adSets.filter((a) => a.campaignId === campaign.id);
+
+  const isCallCampaign =
+    campaign.objective === "Leads" &&
+    (childAdSets.some((s) => s.optimizationGoal === "QUALITY_CALL") ||
+      campaign.name.toLowerCase().includes("call"));
+
+  const isWebsiteLeads =
+    campaign.objective === "Leads" &&
+    !isCallCampaign &&
+    childAdSets.some(
+      (s) => s.optimizationGoal === "OFFSITE_CONVERSIONS" || s.optimizationGoal === "LINK_CLICKS"
+    );
+
+  const leadsObjectiveMode = isCallCampaign
+    ? "(Direct Phone Call)"
+    : isWebsiteLeads
+      ? "(Website Leads)"
+      : "(Instant Forms)";
 
   const resultsTitle =
     campaign.objective === "Sales"
@@ -51,12 +69,17 @@ export default function CampaignDetailsPage() {
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {campaign.name}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {campaign.name}
+            </h1>
+            {campaign.status === "Draft" ? (
+              <StatusBadge label="Local Draft" variant="amber" />
+            ) : null}
+          </div>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Client: {campaign.clientName} · ID: {campaign.id} · Objective: {campaign.objective}{" "}
-            {campaign.objective === "Leads" ? "(Instant Forms)" : ""}
+            {campaign.objective === "Leads" ? leadsObjectiveMode : ""}
           </p>
         </div>
 
@@ -155,7 +178,9 @@ export default function CampaignDetailsPage() {
                     <StatusBadge label={set.status} />
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {formatINR(set.dailyBudget, Number.isInteger(set.dailyBudget) ? 0 : 2)}/day
+                    {set.dailyBudget <= 0 && campaign.cboEnabled && campaign.dailyBudget > 0
+                      ? `CBO (${formatINR(campaign.dailyBudget, Number.isInteger(campaign.dailyBudget) ? 0 : 2)}/day)`
+                      : `${formatINR(set.dailyBudget, Number.isInteger(set.dailyBudget) ? 0 : 2)}/day`}
                   </td>
                   <td className="px-3 py-3.5 font-medium tabular-nums text-slate-800 dark:text-slate-200">
                     {formatExactINR(set.spent)}
