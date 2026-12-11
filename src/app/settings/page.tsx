@@ -7,19 +7,37 @@ import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 
 export default function WorkspaceSettingsPage() {
-  const { selectedAgency, setSelectedAgency, showToast } = useAdPilot();
+  const {
+    selectedAgency,
+    setSelectedAgency,
+    workspacePreferences,
+    updateWorkspacePreferences,
+    showToast,
+  } = useAdPilot();
 
-  const [organizationName, setOrganizationName] = useState(selectedAgency);
-  const [currency, setCurrency] = useState("INR (₹) — Indian Rupee");
-  const [timezone, setTimezone] = useState("Asia/Kolkata (IST +05:30)");
-  const [safetyMode, setSafetyMode] = useState("Recommend (Approval Required)");
+  const [organizationNameDraft, setOrganizationName] = useState<string | null>(null);
+  const [currencyDraft, setCurrency] = useState<string | null>(null);
+  const [timezoneDraft, setTimezone] = useState<string | null>(null);
+  const [safetyModeDraft, setSafetyMode] = useState<string | null>(null);
+
+  const organizationName = organizationNameDraft ?? selectedAgency;
+  const currency = currencyDraft ?? workspacePreferences?.currency ?? "INR (₹) — Indian Rupee";
+  const timezone = timezoneDraft ?? workspacePreferences?.timezone ?? "Asia/Kolkata (IST +05:30)";
+  const safetyMode =
+    safetyModeDraft ?? workspacePreferences?.defaultSafetyMode ?? "Recommend (Approval Required)";
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    setSelectedAgency(organizationName.trim() || selectedAgency);
+    const nextAgency = organizationName.trim() || selectedAgency;
+    setSelectedAgency(nextAgency);
+    updateWorkspacePreferences({ currency, timezone, defaultSafetyMode: safetyMode });
+    setOrganizationName(null);
+    setCurrency(null);
+    setTimezone(null);
+    setSafetyMode(null);
     showToast(
       "Workspace settings saved",
-      `${organizationName.trim() || selectedAgency} · ${currency.split(" ")[0]} · ${safetyMode}`
+      `${nextAgency} · ${currency.split(" ")[0]} · ${safetyMode}`
     );
   };
 

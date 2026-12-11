@@ -9,10 +9,19 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { LeadsSubNav } from "@/components/LeadsSubNav";
 
 export default function LeadAssignmentPage() {
-  const { filteredLeads, assignLead } = useAdPilot();
+  const { filteredLeads, teamMembers, assignLead } = useAdPilot();
   const [selections, setSelections] = useState<Record<string, string>>({});
 
-  const rows = filteredLeads.slice(0, 4);
+  const rows = filteredLeads;
+  const memberNames = Array.from(
+    new Set([
+      ...teamMembers.map((m) => m.name),
+      "Ananya Rao",
+      "Rohan Verma",
+      "Priya Nair",
+      "Kabir Mehta",
+    ])
+  );
 
   return (
     <div className="space-y-5">
@@ -64,6 +73,9 @@ export default function LeadAssignmentPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {rows.map((lead) => {
                 const chosen = selections[lead.id] ?? lead.assignedTo;
+                const options = Array.from(
+                  new Set(["Unassigned", ...memberNames, ...(chosen ? [chosen] : [])])
+                );
                 return (
                   <tr key={lead.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-5 py-3.5 font-semibold">
@@ -92,10 +104,11 @@ export default function LeadAssignmentPage() {
                         aria-label={`Assign ${lead.name}`}
                         className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                       >
-                        <option>Ananya Rao</option>
-                        <option>Rohan Verma</option>
-                        <option>Priya Nair</option>
-                        <option>Kabir Mehta</option>
+                        {options.map((member) => (
+                          <option key={member} value={member}>
+                            {member}
+                          </option>
+                        ))}
                       </select>
                     </td>
                     <td className="px-5 py-3.5 text-right">

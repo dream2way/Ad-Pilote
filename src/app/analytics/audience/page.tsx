@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { MapPin, PieChart, Smartphone, Users } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
@@ -8,25 +8,111 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
-import { downloadCSV, formatExactINR, formatIndianNumber } from "@/lib/format";
-
-const AUDIENCE_SEGMENTS: Array<{
-  segment: string;
-  reach: number;
-  spend: number;
-  leads: number;
-  cpl: number;
-  conversionRate: string;
-}> = [];
+import { downloadCSV, formatExactINR, formatIndianNumber, roundCurrency } from "@/lib/format";
 
 export default function AudienceAnalyticsPage() {
-  const { showToast } = useAdPilot();
+  const { filteredAdSets, showToast } = useAdPilot();
+
+  const segments = useMemo(() => {
+    const grouped = new Map<
+      string,
+      { segment: string; reach: number; spend: number; leads: number; clicks: number }
+    >();
+    for (const adSet of filteredAdSets) {
+      const label = `${adSet.ageRange || "All Ages"} · ${adSet.locations || "All Locations"}`;
+      const existing = grouped.get(label) ?? {
+        segment: label,
+        reach: 0,
+        spend: 0,
+        leads: 0,
+        clicks: 0,
+      };
+      existing.reach += adSet.reach;
+      existing.spend += adSet.spent;
+      existing.leads += adSet.results;
+      existing.clicks += adSet.clicks;
+      grouped.set(label, existing);
+    }
+    return Array.from(grouped.values())
+      .map((item) => ({
+        segment: item.segment,
+        reach: item.reach,
+        spend: roundCurrency(item.spend),
+        leads: item.leads,
+        cpl: item.leads > 0 ? roundCurrency(item.spend / item.leads) : 0,
+        conversionRate:
+          item.clicks > 0 ? `${((item.leads / item.clicks) * 100).toFixed(1)}%` : "0.0%",
+      }))
+      .sort((a, b) => b.leads - a.leads || b.spend - a.spend);
+  }, [filteredAdSets]);
+
+  const { topAgeGroup, topCity, advantageShare, igFbSplit } = useMemo(() => {
+    const ageSpend = new Map<string, number>();
+    const citySpend = new Map<string, number>();
+    let totalReach = 0;
+    let mobileOrFeedReach = 0;
+    let igSpend = 0;
+    let fbSpend = 0;
+
+    for (const adSet of filteredAdSets) {
+      if (adSet.ageRange) {
+        ageSpend.set(adSet.ageRange, (ageSpend.get(adSet.ageRange) ?? 0) + adSet.spent);
+      }
+      if (adSet.locations) {
+        citySpend.set(adSet.locations, (citySpend.get(adSet.locations) ?? 0) + adSet.spent);
+      }
+      totalReach += adSet.reach;
+      const placementLower = (adSet.placement ?? "").toLowerCase();
+      if (
+        placementLower.includes("reels") ||
+        placementLower.includes("stories") ||
+        placementLower.includes("instagram") ||
+        placementLower.includes("advantage")
+      ) {
+        mobileOrFeedReach += adSet.reach;
+      }
+      const hasIg = placementLower.includes("instagram") || placementLower.includes("reels");
+      const hasFb = placementLower.includes("facebook") || placementLower.includes("feed");
+      if (hasIg && hasFb) {
+        igSpend += adSet.spent * 0.5;
+        fbSpend += adSet.spent * 0.5;
+      } else if (hasIg) {
+        igSpend += adSet.spent;
+      } else if (hasFb) {
+        fbSpend += adSet.spent;
+      } else if (placementLower.includes("advantage")) {
+        igSpend += adSet.spent * 0.5;
+        fbSpend += adSet.spent * 0.5;
+      }
+    }
+
+    const bestAge =
+      Array.from(ageSpend.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
+    const bestCity =
+      Array.from(citySpend.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
+    const placementCoverage =
+      totalReach > 0 ? `${((mobileOrFeedReach / totalReach) * 100).toFixed(1)}%` : "0.0%";
+    const splitTotal = igSpend + fbSpend;
+    const splitLabel =
+      splitTotal > 0
+        ? `${Math.round((igSpend / splitTotal) * 100)}% / ${Math.round(
+            (fbSpend / splitTotal) * 100
+          )}%`
+        : "—";
+
+    return {
+      topAgeGroup: bestAge,
+      topCity: bestCity,
+      advantageShare: placementCoverage,
+      igFbSplit: splitLabel,
+    };
+  }, [filteredAdSets]);
 
   const handleExport = () => {
     downloadCSV(
       "adpilote-audience-analytics.csv",
       ["Segment", "Reach", "Spend", "Leads", "CPL", "Conversion Rate"],
-      AUDIENCE_SEGMENTS.map((r) => [
+      segments.map((r) => [
         r.segment,
         r.reach,
         r.spend,
@@ -52,23 +138,23 @@ export default function AudienceAnalyticsPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Top Age Group"
-          value="—"
+          value={topAgeGroup}
           valueColor="blue"
           icon={<Users className="h-4 w-4" />}
         />
         <KpiCard
-          label="Top City"
-          value="—"
+          label="Top Location"
+          value={topCity}
           icon={<MapPin className="h-4 w-4" />}
         />
         <KpiCard
-          label="Mobile Share"
-          value="0.0%"
+          label="Mobile / Reels Share"
+          value={advantageShare}
           icon={<Smartphone className="h-4 w-4" />}
         />
         <KpiCard
           label="IG vs FB Split"
-          value="0% / 0%"
+          value={igFbSplit}
           icon={<PieChart className="h-4 w-4" />}
         />
       </div>
@@ -112,7 +198,7 @@ export default function AudienceAnalyticsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {AUDIENCE_SEGMENTS.map((row) => (
+              {segments.map((row) => (
                 <tr key={row.segment} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
                     {row.segment}
@@ -134,7 +220,7 @@ export default function AudienceAnalyticsPage() {
                   </td>
                 </tr>
               ))}
-              {AUDIENCE_SEGMENTS.length === 0 ? (
+              {segments.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
                     No demographic or city breakdown available yet. Connect a Meta ad account to
@@ -145,7 +231,7 @@ export default function AudienceAnalyticsPage() {
             </tbody>
           </table>
         </div>
-        <PaginationBar total={AUDIENCE_SEGMENTS.length} />
+        <PaginationBar total={segments.length} />
       </div>
     </div>
   );

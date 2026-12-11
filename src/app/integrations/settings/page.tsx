@@ -15,14 +15,16 @@ export default function IntegrationSettingsPage() {
     syncAllAccounts,
     syncingInsights,
   } = useAdPilot();
-  const [autoSync, setAutoSync] = useState(integrationSettings.autoSyncInsights);
-  const [syncIntervalMinutes, setSyncIntervalMinutes] = useState<1 | 5 | 15 | 30>(
-    integrationSettings.syncIntervalMinutes ?? 1
-  );
-  const [instantWebhook, setInstantWebhook] = useState(
-    integrationSettings.instantLeadWebhook
-  );
-  const [metaAppId, setMetaAppId] = useState(integrationSettings.metaAppId ?? "");
+  const [autoSyncDraft, setAutoSync] = useState<boolean | null>(null);
+  const [syncIntervalDraft, setSyncIntervalMinutes] = useState<1 | 5 | 15 | 30 | null>(null);
+  const [instantWebhookDraft, setInstantWebhook] = useState<boolean | null>(null);
+  const [metaAppIdDraft, setMetaAppId] = useState<string | null>(null);
+
+  const autoSync = autoSyncDraft ?? integrationSettings.autoSyncInsights;
+  const syncIntervalMinutes = syncIntervalDraft ?? integrationSettings.syncIntervalMinutes ?? 1;
+  const instantWebhook = instantWebhookDraft ?? integrationSettings.instantLeadWebhook;
+  const metaAppId = metaAppIdDraft ?? integrationSettings.metaAppId ?? "";
+
   const savedToken = integrationSettings.metaAccessToken?.trim() ?? "";
   const isPermanent =
     integrationSettings.metaTokenType === "system_user" ||
@@ -36,6 +38,10 @@ export default function IntegrationSettingsPage() {
       instantLeadWebhook: instantWebhook,
       metaAppId: metaAppId.trim(),
     });
+    setAutoSync(null);
+    setSyncIntervalMinutes(null);
+    setInstantWebhook(null);
+    setMetaAppId(null);
   };
 
   return (

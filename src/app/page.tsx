@@ -53,7 +53,9 @@ function formatDeltaBadge(
 
 export default function OverviewPage() {
   const {
+    filteredAccounts,
     filteredCampaigns,
+    filteredLeads,
     dailyTrendPoints,
     prevPeriodSummary,
     comparePrevPeriod,
@@ -78,13 +80,17 @@ export default function OverviewPage() {
     const ctr = impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(2)) : 0;
     const cpc = clicks > 0 ? Number((spend / clicks).toFixed(2)) : 0;
     const cpm = impressions > 0 ? Number(((spend / impressions) * 1000).toFixed(2)) : 0;
-    const conversions = Math.round(leads * 0.42);
+    const convertedLeads = filteredLeads.filter((l) => l.status === "Converted").length;
+    const salesAndConvResults = filteredCampaigns
+      .filter((c) => c.objective === "Conversions" || c.objective === "Sales")
+      .reduce((s, c) => s + c.results, 0);
+    const conversions = convertedLeads > 0 ? convertedLeads : salesAndConvResults;
     const convRate = clicks > 0 ? Number(((conversions / clicks) * 100).toFixed(2)) : 0;
     const roas =
-      filteredCampaigns.length > 0
+      spend > 0
         ? Number(
             (
-              filteredCampaigns.reduce((s, c) => s + c.roas, 0) / filteredCampaigns.length
+              filteredCampaigns.reduce((s, c) => s + c.roas * c.spent, 0) / spend
             ).toFixed(1)
           )
         : 0;
@@ -103,7 +109,7 @@ export default function OverviewPage() {
       convRate,
       roas,
     };
-  }, [filteredCampaigns]);
+  }, [filteredCampaigns, filteredLeads]);
 
   const visibleCampaigns = useMemo(() => {
     const q = campaignQuery.trim().toLowerCase();
@@ -143,8 +149,16 @@ export default function OverviewPage() {
   return (
     <div className="space-y-5">
       <PrototypeBanner
-        message="Demonstration Data: Metrics shown below are realistic sample Meta Ads figures for prototype evaluation, not live Meta Marketing API data."
-        subMessage="Last sample sync: Today, 09:42 IST"
+        message={
+          filteredAccounts.length > 0
+            ? `Live Meta Workspace: Showing synced metrics across ${filteredAccounts.length} connected Meta ad account(s).`
+            : "Connect a Meta Ad Account under Integrations or create a campaign to populate live advertising metrics."
+        }
+        subMessage={
+          filteredAccounts[0]?.lastSync
+            ? `Last sync: ${filteredAccounts[0].lastSync}`
+            : undefined
+        }
         rightLabel=""
       />
 
@@ -324,7 +338,11 @@ export default function OverviewPage() {
             ))}
           </div>
 
-          <OverviewTrendChart data={dailyTrendPoints} activeTab={trendTab} />
+          <OverviewTrendChart
+            data={dailyTrendPoints}
+            campaigns={filteredCampaigns}
+            activeTab={trendTab}
+          />
         </div>
 
         {/* AI Performance Overview Card */}

@@ -56,6 +56,9 @@ export default function ConnectMetaAccountPage() {
   const [appIdDraft, setAppIdDraft] = useState(savedAppId);
   const [editingAppId, setEditingAppId] = useState(!savedAppId);
   const [clientId, setClientId] = useState(clients[0]?.id ?? "default");
+  const effectiveClientId = clients.some((c) => c.id === clientId)
+    ? clientId
+    : (clients[0]?.id ?? "default");
 
   const [tokenInput, setTokenInput] = useState("");
   const [adAccountIdInput, setAdAccountIdInput] = useState("");
@@ -173,8 +176,8 @@ export default function ConnectMetaAccountPage() {
         inspectMetaToken(cleanedToken),
       ]);
 
-      saveMetaSessionToken(cleanedToken, user?.uid);
-      saveMetaSessionPages(result.pages, user?.uid);
+      saveMetaSessionToken(cleanedToken, user?.uid, rememberToken);
+      saveMetaSessionPages(result.pages, user?.uid, rememberToken);
       setAccessToken(cleanedToken);
       setTokenInfo(inspected);
       setDiscoveredAccounts(result.accounts);
@@ -198,7 +201,7 @@ export default function ConnectMetaAccountPage() {
         await importMetaAdAccount({
           account: result.accounts[0],
           pages: result.pages,
-          clientId,
+          clientId: effectiveClientId,
           accessToken: cleanedToken,
           tokenInfo: inspected,
           rememberToken,
@@ -241,7 +244,7 @@ export default function ConnectMetaAccountPage() {
       await importMetaAdAccount({
         account,
         pages: discoveredPages,
-        clientId,
+        clientId: effectiveClientId,
         accessToken: accessToken ?? undefined,
         tokenInfo,
         rememberToken,
@@ -262,7 +265,7 @@ export default function ConnectMetaAccountPage() {
         await importMetaAdAccount({
           account,
           pages: discoveredPages,
-          clientId,
+          clientId: effectiveClientId,
           accessToken: accessToken ?? undefined,
           tokenInfo,
           rememberToken,
@@ -375,7 +378,7 @@ export default function ConnectMetaAccountPage() {
             </label>
             <select
               id="target-client"
-              value={clientId}
+              value={effectiveClientId}
               onChange={(e) => setClientId(e.target.value)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             >

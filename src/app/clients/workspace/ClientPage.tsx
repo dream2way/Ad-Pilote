@@ -70,26 +70,18 @@ export default function ClientWorkspaceDashboardPage() {
           label={`${client.name.split(" ")[0]} Ad Spend`}
           value={formatExactINR(client.totalSpend)}
           valueColor="blue"
-          badge="+14.2%"
-          badgeTone="green"
         />
         <KpiCard
           label={`${client.name.split(" ")[0]} Leads`}
           value={String(client.totalLeads)}
-          badge="+21.0%"
-          badgeTone="green"
         />
         <KpiCard
           label={`${client.name.split(" ")[0]} Blended CPL`}
           value={client.blendedCpl ? formatExactINR(client.blendedCpl) : "—"}
-          badge="-8.4%"
-          badgeTone="green"
         />
         <KpiCard
           label={`${client.name.split(" ")[0]} ROAS`}
-          value={`${client.roas.toFixed(1)}x`}
-          badge="+0.5x"
-          badgeTone="green"
+          value={client.roas > 0 ? `${client.roas.toFixed(1)}x` : "—"}
         />
       </div>
 
@@ -144,7 +136,7 @@ export default function ClientWorkspaceDashboardPage() {
                         : "text-[#1456db] dark:text-blue-400"
                     }`}
                   >
-                    {c.roas.toFixed(1)}x
+                    {c.roas > 0 ? `${c.roas.toFixed(1)}x` : "—"}
                   </td>
                 </tr>
               ))}

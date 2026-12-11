@@ -7,8 +7,14 @@ import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
+const PLAN_LABELS: Record<"free" | "pro" | "agency", string> = {
+  free: "Free Starter Plan",
+  pro: "Pro Growth Plan",
+  agency: "Agency Workspace Plan",
+};
+
 export default function BillingPlansPage() {
-  const { clients, selectedAgency, showToast } = useAdPilot();
+  const { clients, selectedAgency, subscriptionPlan, showToast } = useAdPilot();
 
   const invoices: Array<{
     id: string;
@@ -50,7 +56,7 @@ export default function BillingPlansPage() {
             <StatusBadge label="Active" />
           </div>
           <h2 className="mt-2 text-lg font-bold text-slate-900 dark:text-white">
-            Starter / Workspace Plan
+            {PLAN_LABELS[subscriptionPlan ?? "agency"]}
           </h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Isolated client workspaces, Meta ad accounts, AI Assistant, and Automated Guardrail

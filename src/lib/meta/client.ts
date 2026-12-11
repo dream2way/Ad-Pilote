@@ -129,11 +129,19 @@ function getPagesStorageKey(uid?: string | null): string {
   return uid ? `adpilote_meta_pages_${uid}` : "adpilote_meta_pages";
 }
 
-export function saveMetaSessionToken(token: string, uid?: string | null): void {
+export function saveMetaSessionToken(
+  token: string,
+  uid?: string | null,
+  remember = true
+): void {
   if (typeof window === "undefined") return;
   const key = getTokenStorageKey(uid);
   try {
-    window.localStorage.setItem(key, token);
+    if (remember) {
+      window.localStorage.setItem(key, token);
+    } else {
+      window.localStorage.removeItem(key);
+    }
   } catch {
     // Ignore storage errors
   }
@@ -148,24 +156,32 @@ export function getMetaSessionToken(uid?: string | null): string | null {
   if (typeof window === "undefined") return null;
   const key = getTokenStorageKey(uid);
   try {
-    const local = window.localStorage.getItem(key);
-    if (local) return local;
+    const session = window.sessionStorage.getItem(key);
+    if (session) return session;
   } catch {
     // Ignore storage errors
   }
   try {
-    return window.sessionStorage.getItem(key);
+    return window.localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-export function saveMetaSessionPages(pages: DiscoveredMetaPage[], uid?: string | null): void {
+export function saveMetaSessionPages(
+  pages: DiscoveredMetaPage[],
+  uid?: string | null,
+  remember = true
+): void {
   if (typeof window === "undefined") return;
   const key = getPagesStorageKey(uid);
   const serialized = JSON.stringify(pages);
   try {
-    window.localStorage.setItem(key, serialized);
+    if (remember) {
+      window.localStorage.setItem(key, serialized);
+    } else {
+      window.localStorage.removeItem(key);
+    }
   } catch {
     // Ignore storage errors
   }
@@ -180,13 +196,13 @@ export function getMetaSessionPages(uid?: string | null): DiscoveredMetaPage[] {
   if (typeof window === "undefined") return [];
   const key = getPagesStorageKey(uid);
   try {
-    const localRaw = window.localStorage.getItem(key);
-    if (localRaw) return JSON.parse(localRaw) as DiscoveredMetaPage[];
+    const sessionRaw = window.sessionStorage.getItem(key);
+    if (sessionRaw) return JSON.parse(sessionRaw) as DiscoveredMetaPage[];
   } catch {
     // Ignore storage errors
   }
   try {
-    const raw = window.sessionStorage.getItem(key);
+    const raw = window.localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as DiscoveredMetaPage[]) : [];
   } catch {
     return [];
@@ -378,14 +394,52 @@ function formatGraphError(
 }
 
 async function graphGet<T>(path: string, accessToken: string): Promise<T> {
-  const sep = path.includes("?") ? "&" : "?";
-  const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${path}${sep}access_token=${encodeURIComponent(accessToken)}`;
-  const res = await fetch(url);
+  const url = `https://graph.facebook.com/${META_GRAPH_VERSION}/${path}`;
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
   const json = (await res.json()) as T & GraphErrorPayload;
   if (!res.ok || json.error) {
     throw new Error(formatGraphError(json, res.status, "Meta Graph API error"));
   }
   return json;
+}
+
+interface PaginatedGraphResponse<T> {
+  data?: T[];
+  paging?: { next?: string };
+}
+
+async function graphGetPaginated<T>(
+  path: string,
+  accessToken: string,
+  maxPages = 5
+): Promise<T[]> {
+  const all: T[] = [];
+  let first = await graphGet<PaginatedGraphResponse<T>>(path, accessToken);
+  if (first.data) all.push(...first.data);
+
+  let nextUrl = first.paging?.next;
+  let pageCount = 1;
+  while (nextUrl && pageCount < maxPages) {
+    const parsed = new URL(nextUrl);
+    parsed.searchParams.delete("access_token");
+    const res = await fetch(parsed.toString(), {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const json = (await res.json()) as PaginatedGraphResponse<T> & GraphErrorPayload;
+    if (!res.ok || json.error) {
+      throw new Error(formatGraphError(json, res.status, "Meta Graph API pagination error"));
+    }
+    if (json.data) all.push(...json.data);
+    nextUrl = json.paging?.next;
+    pageCount += 1;
+    first = json;
+  }
+
+  return all;
 }
 
 async function graphPost<T = { id?: string; success?: boolean }>(
@@ -410,10 +464,13 @@ async function graphPost<T = { id?: string; success?: boolean }>(
 
 export async function updateMetaObjectOnGraph(
   objectId: string,
-  patch: { status?: "Active" | "Paused" | "Draft"; dailyBudgetMajor?: number },
+  patch: { name?: string; status?: "Active" | "Paused" | "Draft"; dailyBudgetMajor?: number },
   accessToken: string
 ): Promise<void> {
   const params: Record<string, string> = {};
+  if (typeof patch.name === "string" && patch.name.trim()) {
+    params.name = patch.name.trim();
+  }
   if (patch.status === "Active" || patch.status === "Paused") {
     params.status = patch.status === "Active" ? "ACTIVE" : "PAUSED";
   }
@@ -704,18 +761,12 @@ interface RawCampaign {
 }
 
 function buildInsightsQualifier(dateRange?: DateRangeSelection): string {
-  if (!dateRange || dateRange.preset !== "custom") {
-    return `insights.date_preset(${dateRange?.preset ?? "last_30d"})`;
-  }
-  const { since, until } = resolveDateWindow(dateRange);
+  const { since, until } = resolveDateWindow(dateRange ?? { preset: "last_30d" });
   return `insights.time_range({'since':'${since}','until':'${until}'})`;
 }
 
 function buildInsightsQueryParam(dateRange?: DateRangeSelection): string {
-  if (!dateRange || dateRange.preset !== "custom") {
-    return `date_preset=${encodeURIComponent(dateRange?.preset ?? "last_30d")}`;
-  }
-  const { since, until } = resolveDateWindow(dateRange);
+  const { since, until } = resolveDateWindow(dateRange ?? { preset: "last_30d" });
   return `time_range=${encodeURIComponent(JSON.stringify({ since, until }))}`;
 }
 
@@ -745,12 +796,12 @@ export async function fetchMetaCampaigns(
 ): Promise<Campaign[]> {
   const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
   const insightsField = buildInsightsQualifier(dateRange);
-  const res = await graphGet<{ data?: RawCampaign[] }>(
+  const rawCampaigns = await graphGetPaginated<RawCampaign>(
     `${cleanAccountId}/campaigns?fields=id,name,objective,buying_type,status,effective_status,daily_budget,lifetime_budget,bid_strategy,special_ad_categories,${insightsField}{spend,impressions,reach,clicks,ctr,cpm,cpc,frequency,actions,action_values}&limit=50`,
     accessToken
   );
 
-  return (res.data ?? [])
+  return rawCampaigns
     .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
     .map((raw) => {
     const objective = mapMetaObjective(raw.objective);
@@ -839,12 +890,12 @@ export async function fetchMetaAdSets(
 ): Promise<AdSet[]> {
   const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
   const insightsField = buildInsightsQualifier(dateRange);
-  const res = await graphGet<{ data?: RawAdSet[] }>(
+  const rawAdSets = await graphGetPaginated<RawAdSet>(
     `${cleanAccountId}/adsets?fields=id,name,campaign_id,campaign{id,name},status,effective_status,daily_budget,optimization_goal,targeting,${insightsField}{spend,reach,impressions,clicks,ctr,actions}&limit=100`,
     accessToken
   );
 
-  return (res.data ?? [])
+  return rawAdSets
     .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
     .map((raw) => {
     const insight = raw.insights?.data?.[0];
@@ -934,14 +985,14 @@ export async function fetchMetaAds(
 ): Promise<AdCreative[]> {
   const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
   const insightsField = buildInsightsQualifier(dateRange);
-  const res = await graphGet<{ data?: RawAd[] }>(
+  const rawAds = await graphGetPaginated<RawAd>(
     `${cleanAccountId}/ads?fields=id,name,adset_id,adset{id,name},campaign_id,campaign{id,name},status,effective_status,creative{id,title,body,call_to_action_type,video_id,object_story_spec},${insightsField}{spend,impressions,clicks,ctr,actions}&limit=100`,
     accessToken
   );
 
   const primaryPage = pages[0];
 
-  return (res.data ?? [])
+  return rawAds
     .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
     .map((raw) => {
     const insight = raw.insights?.data?.[0];
@@ -1090,14 +1141,14 @@ export async function fetchMetaPageLeads(
     if (!page.accessToken) continue;
     try {
       const formsRes = await graphGet<{ data?: RawLeadForm[] }>(
-        `${page.id}/leadgen_forms?fields=id,name&limit=10`,
+        `${page.id}/leadgen_forms?fields=id,name&limit=25`,
         page.accessToken
       );
 
-      for (const form of (formsRes.data ?? []).slice(0, 5)) {
+      for (const form of (formsRes.data ?? []).slice(0, 10)) {
         try {
           const leadsRes = await graphGet<{ data?: RawLeadRecord[] }>(
-            `${form.id}/leads?fields=id,created_time,campaign_name,ad_name,field_data&limit=25`,
+            `${form.id}/leads?fields=id,created_time,campaign_name,ad_name,field_data&limit=100`,
             page.accessToken
           );
 
@@ -1248,8 +1299,26 @@ export async function fetchAllMetaAccountData(
       fetchMetaAccountFunds(adAccountId, accessToken).catch(() => null),
     ]);
 
+  const adSetBudgetByCampaign = new Map<string, number>();
+  for (const adSet of adSets) {
+    if (adSet.dailyBudget > 0) {
+      adSetBudgetByCampaign.set(
+        adSet.campaignId,
+        roundCurrency((adSetBudgetByCampaign.get(adSet.campaignId) ?? 0) + adSet.dailyBudget)
+      );
+    }
+  }
+  const enrichedCampaigns = campaigns.map((c) =>
+    c.dailyBudget > 0
+      ? c
+      : {
+          ...c,
+          dailyBudget: adSetBudgetByCampaign.get(c.id) ?? 0,
+        }
+  );
+
   return {
-    campaigns,
+    campaigns: enrichedCampaigns,
     adSets,
     ads,
     mediaAssets,
@@ -1644,7 +1713,11 @@ export async function publishMetaCampaignBundle(params: {
       }
     }
     if (!blueprint.campaign.cboEnabled) {
-      adSetParams.daily_budget = budgetMinor;
+      if (blueprint.campaign.budgetType === "Lifetime Budget") {
+        adSetParams.lifetime_budget = budgetMinor;
+      } else {
+        adSetParams.daily_budget = budgetMinor;
+      }
       adSetParams.bid_strategy = "LOWEST_COST_WITHOUT_CAP";
     }
     if (params.pageId && (useLeadGenForm || isPhoneCallCampaign)) {
@@ -1708,6 +1781,10 @@ export async function publishMetaCampaignBundle(params: {
         videoId = params.libraryMediaId.slice(4);
       } else if (params.libraryMediaId.startsWith("img_")) {
         imageHash = params.libraryMediaId.slice(4);
+      } else {
+        warnings.push(
+          "Selected Media Library item is a local placeholder without a Meta media ID; upload a media file to attach the Ad Creative automatically."
+        );
       }
     }
 

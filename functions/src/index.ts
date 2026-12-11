@@ -93,7 +93,7 @@ export const aiAnalyst = onRequest(
             "Analyze: (1) past campaign, ad set, ad, daily trend, and CRM lead quality performance in workspaceContext; (2) the client's campaign brief (budget, objective, offer, targeting, lead form quality & qualifierQuestion); and (3) the attached current media file metadata and any visual frame(s).",
             "Never invent historical metrics not present in workspaceContext.",
             "Format currency in Indian Rupees (₹) with 2 decimals when fractional.",
-            "Design a practical Meta campaign optimized for BOTH lowest CPL and verified real buyer intent (NO fake/sample/accidental leads): exclude Audience Network, avoid blank 1-click autofill traps, pre-qualify buyers in the ad copy & first 3 seconds, and include Higher Intent review / SMS phone verification / custom qualifier recommendations.",
+            "Design a practical Meta campaign optimized for BOTH lowest CPL and verified real buyer intent (NO fake/sample/accidental leads). When campaignBrief.leadFormType is \"Direct Phone Call (Call Now)\", configure a Call Lead ad (Facebook Mobile Feed & Stories, QUALITY_CALL optimization, Call Now CTA, phone-call-focused copy aligned to salesTeamHours); otherwise exclude Audience Network, avoid blank 1-click autofill traps, pre-qualify buyers in the ad copy & first 3 seconds, and include Higher Intent review / SMS phone verification / custom qualifier recommendations.",
             "If visual frames are attached, critique the actual first-frame hook/text/9:16 safe-zone visibility in hookAnalysis and creativeTweaks, and write conversion-focused pre-qualifying primaryText & headline aligned to that visual and offer.",
             "Respond strictly as valid JSON matching this schema:",
             "{",
@@ -217,7 +217,7 @@ export const aiAnalyst = onRequest(
               "Content-Type": "application/json",
               "x-goog-api-key": apiKey,
             },
-            signal: AbortSignal.timeout(30000),
+            signal: AbortSignal.timeout(20000),
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: [{ role: "user", parts: requestParts }],
@@ -287,7 +287,7 @@ export const aiAnalyst = onRequest(
                 (n.includes("flash") ? 0 : 10) + (n.includes("lite") ? 2 : 0);
               return score(a) - score(b);
             })
-            .slice(0, 4);
+            .slice(0, 2);
 
           for (const fallbackModel of fallbacks) {
             ok = await tryModel(fallbackModel);
@@ -300,7 +300,6 @@ export const aiAnalyst = onRequest(
         console.error(`Gemini API error (${lastErrStatus}):`, lastErrBody);
         res.status(502).json({
           error: `Gemini upstream error (${lastErrStatus})`,
-          details: lastErrBody,
         });
         return;
       }

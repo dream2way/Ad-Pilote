@@ -24,13 +24,17 @@ function CreateAdvertisementForm() {
   const matchedClient =
     clients.find((c) => c.id === selectedAsset?.clientId) ?? clients[0];
 
-  const [identity, setIdentity] = useState(
-    matchedClient ? `${matchedClient.name} / @${matchedClient.id}` : "My Business / @mybusiness"
-  );
+  const defaultIdentity = matchedClient
+    ? `${matchedClient.name} / @${matchedClient.id}`
+    : "My Business / @mybusiness";
+  const [identityDraft, setIdentityDraft] = useState<string | null>(null);
   const [primaryText, setPrimaryText] = useState("");
   const [headline, setHeadline] = useState("");
-  const [destinationUrl, setDestinationUrl] = useState(matchedClient?.website ?? "https://");
+  const [destinationUrlDraft, setDestinationUrlDraft] = useState<string | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
+
+  const identity = identityDraft ?? defaultIdentity;
+  const destinationUrl = destinationUrlDraft ?? matchedClient?.website ?? "https://";
 
   const previewMode: PreviewMode = PREVIEW_MODES[previewIndex];
   const [fbPage, igHandle] = identity.split(" / ");
@@ -108,7 +112,7 @@ function CreateAdvertisementForm() {
             </label>
             <input
               value={identity}
-              onChange={(e) => setIdentity(e.target.value)}
+              onChange={(e) => setIdentityDraft(e.target.value)}
               placeholder="Page Name / @instagram_handle"
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
@@ -143,7 +147,7 @@ function CreateAdvertisementForm() {
             </label>
             <input
               value={destinationUrl}
-              onChange={(e) => setDestinationUrl(e.target.value)}
+              onChange={(e) => setDestinationUrlDraft(e.target.value)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </div>

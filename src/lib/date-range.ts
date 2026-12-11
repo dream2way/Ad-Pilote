@@ -61,7 +61,6 @@ export function resolveDateWindow(
   now = new Date()
 ): ResolvedDateWindow {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = addDays(today, -1);
 
   let start: Date;
   let end: Date;
@@ -69,17 +68,17 @@ export function resolveDateWindow(
 
   switch (selection.preset) {
     case "last_7d":
-      end = yesterday;
+      end = today;
       start = addDays(end, -6);
       baseLabel = "Last 7 Days";
       break;
     case "last_14d":
-      end = yesterday;
+      end = today;
       start = addDays(end, -13);
       baseLabel = "Last 14 Days";
       break;
     case "last_90d":
-      end = yesterday;
+      end = today;
       start = addDays(end, -89);
       baseLabel = "Last 90 Days";
       break;
@@ -105,7 +104,7 @@ export function resolveDateWindow(
           end = parsedStart;
         }
       } else {
-        end = yesterday;
+        end = today;
         start = addDays(end, -29);
       }
       baseLabel = "Custom";
@@ -113,7 +112,7 @@ export function resolveDateWindow(
     }
     case "last_30d":
     default:
-      end = yesterday;
+      end = today;
       start = addDays(end, -29);
       baseLabel = "Last 30 Days";
       break;

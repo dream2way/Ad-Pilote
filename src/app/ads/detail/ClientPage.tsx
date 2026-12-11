@@ -127,8 +127,7 @@ export default function AdDetailsPage() {
         <KpiCard
           label="Thumbstop Rate"
           value={`${ad.thumbstopRate.toFixed(1)}%`}
-          badge={ad.thumbstopRate > 0 ? "+6.2%" : undefined}
-          badgeTone="green"
+          subtitle={ad.format}
           icon={<PlayCircle className="h-4 w-4" />}
         />
       </div>
@@ -253,10 +252,25 @@ export default function AdDetailsPage() {
                     onChange={(e) => setCtaDraft(e.target.value)}
                     className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   >
+                    {ctaDraft &&
+                    ![
+                      "Get Quote",
+                      "Shop Now",
+                      "Learn More",
+                      "Sign Up",
+                      "Book Now",
+                      "Contact Us",
+                      "Call Now",
+                    ].includes(ctaDraft) ? (
+                      <option value={ctaDraft}>{ctaDraft}</option>
+                    ) : null}
                     <option>Get Quote</option>
                     <option>Shop Now</option>
                     <option>Learn More</option>
                     <option>Sign Up</option>
+                    <option>Book Now</option>
+                    <option>Contact Us</option>
+                    <option>Call Now</option>
                   </select>
                 </div>
               </div>

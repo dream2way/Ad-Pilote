@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { AlertTriangle, Image as ImageIcon, LayoutGrid, Video } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
@@ -8,25 +8,75 @@ import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
-import { downloadCSV, formatExactINR } from "@/lib/format";
-
-const CREATIVE_FORMATS: Array<{
-  format: string;
-  activeAssets: number;
-  spendShare: string;
-  avgCtr: string;
-  avgCpl: number;
-  roas: string;
-}> = [];
+import { downloadCSV, formatExactINR, roundCurrency } from "@/lib/format";
 
 export default function CreativeAnalyticsPage() {
-  const { showToast } = useAdPilot();
+  const { filteredAds, filteredCampaigns, showToast } = useAdPilot();
+
+  const { rows, videoRoas, carouselCtr, staticCpl, fatiguedCount } = useMemo(() => {
+    const campaignRoasMap = new Map(filteredCampaigns.map((c) => [c.id, c.roas]));
+    const totalSpend = filteredAds.reduce((sum, a) => sum + a.spent, 0);
+    const formats: Array<"Reel Video" | "Carousel" | "Single Image"> = [
+      "Reel Video",
+      "Carousel",
+      "Single Image",
+    ];
+
+    const computedRows = formats
+      .map((format) => {
+        const items = filteredAds.filter((a) => a.format === format);
+        if (items.length === 0) return null;
+        const spend = items.reduce((sum, a) => sum + a.spent, 0);
+        const impressions = items.reduce((sum, a) => sum + a.impressions, 0);
+        const clicks = items.reduce((sum, a) => sum + a.clicks, 0);
+        const leads = items.reduce((sum, a) => sum + a.leads, 0);
+        const avgCtrNum =
+          impressions > 0
+            ? (clicks / impressions) * 100
+            : items.reduce((sum, a) => sum + a.ctr, 0) / items.length;
+        const avgCplNum = leads > 0 ? roundCurrency(spend / leads) : 0;
+        const roasWeightedSpend = items.reduce((sum, a) => {
+          const roas = campaignRoasMap.get(a.campaignId) ?? 0;
+          return roas > 0 ? sum + a.spent : sum;
+        }, 0);
+        const roasNumerator = items.reduce((sum, a) => {
+          const roas = campaignRoasMap.get(a.campaignId) ?? 0;
+          return roas > 0 ? sum + a.spent * roas : sum;
+        }, 0);
+        const roasNum = roasWeightedSpend > 0 ? roasNumerator / roasWeightedSpend : 0;
+
+        return {
+          format,
+          activeAssets: items.filter((a) => a.status === "Active").length,
+          spendShare: totalSpend > 0 ? `${((spend / totalSpend) * 100).toFixed(1)}%` : "0.0%",
+          avgCtr: `${avgCtrNum.toFixed(2)}%`,
+          avgCtrNum,
+          avgCpl: avgCplNum,
+          roas: roasNum > 0 ? `${roasNum.toFixed(1)}x` : "—",
+          roasNum,
+        };
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+
+    const videoRow = computedRows.find((r) => r.format === "Reel Video");
+    const carouselRow = computedRows.find((r) => r.format === "Carousel");
+    const staticRow = computedRows.find((r) => r.format === "Single Image");
+    const fatigued = filteredCampaigns.filter((c) => c.frequency >= 3).length;
+
+    return {
+      rows: computedRows,
+      videoRoas: videoRow ? videoRow.roas : "0.0x",
+      carouselCtr: carouselRow ? carouselRow.avgCtr : "0.00%",
+      staticCpl: staticRow && staticRow.avgCpl > 0 ? formatExactINR(staticRow.avgCpl) : "—",
+      fatiguedCount: fatigued,
+    };
+  }, [filteredAds, filteredCampaigns]);
 
   const handleExport = () => {
     downloadCSV(
       "adpilote-creative-analytics.csv",
       ["Format", "Active Assets", "Spend Share", "Avg. CTR", "Avg. CPL", "ROAS"],
-      CREATIVE_FORMATS.map((r) => [
+      rows.map((r) => [
         r.format,
         r.activeAssets,
         r.spendShare,
@@ -52,23 +102,23 @@ export default function CreativeAnalyticsPage() {
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Video ROAS"
-          value="0.0x"
+          value={videoRoas}
           valueColor="blue"
           icon={<Video className="h-4 w-4" />}
         />
         <KpiCard
           label="Carousel CTR"
-          value="0.00%"
+          value={carouselCtr}
           icon={<LayoutGrid className="h-4 w-4" />}
         />
         <KpiCard
           label="Static Image CPL"
-          value="₹0"
+          value={staticCpl}
           icon={<ImageIcon className="h-4 w-4" />}
         />
         <KpiCard
-          label="Fatigued Creatives"
-          value="0"
+          label="Fatigued Campaigns"
+          value={String(fatiguedCount)}
           icon={<AlertTriangle className="h-4 w-4" />}
         />
       </div>
@@ -112,7 +162,7 @@ export default function CreativeAnalyticsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {CREATIVE_FORMATS.map((row) => (
+              {rows.map((row) => (
                 <tr key={row.format} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
                     {row.format}
@@ -134,7 +184,7 @@ export default function CreativeAnalyticsPage() {
                   </td>
                 </tr>
               ))}
-              {CREATIVE_FORMATS.length === 0 ? (
+              {rows.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
                     No creative format performance data available yet.
@@ -144,7 +194,7 @@ export default function CreativeAnalyticsPage() {
             </tbody>
           </table>
         </div>
-        <PaginationBar total={CREATIVE_FORMATS.length} />
+        <PaginationBar total={rows.length} />
       </div>
     </div>
   );

@@ -115,18 +115,18 @@ export default function AICampaignAnalysisPage() {
                     {row.impact}
                   </td>
                   <td className="px-5 py-3.5 text-right">
-                    {row.actionType === "inspect" ? (
+                    {appliedDiagnosticIds.includes(row.id) ? (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Applied</span>
+                      </span>
+                    ) : row.actionType === "inspect" ? (
                       <Link
                         href={`/campaigns/detail?id=${row.id}`}
                         className="inline-flex rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
                         Inspect
                       </Link>
-                    ) : appliedDiagnosticIds.includes(row.id) ? (
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                        <Check className="h-3.5 w-3.5" />
-                        <span>Applied</span>
-                      </span>
                     ) : (
                       <button
                         type="button"

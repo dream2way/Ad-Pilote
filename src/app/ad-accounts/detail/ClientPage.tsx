@@ -35,14 +35,9 @@ export default function AdAccountDetailsPage() {
 
   const accountCampaigns = campaigns.filter((c) => c.adAccountId === account.id);
   const activeSubtitle =
-    account.id === "act_849201442"
-      ? "2 Lead Gen · 2 Sales"
-      : accountCampaigns.length > 0
-        ? accountCampaigns
-            .slice(0, 2)
-            .map((c) => c.objective)
-            .join(" · ")
-        : "No active campaigns";
+    accountCampaigns.length > 0
+      ? [...new Set(accountCampaigns.map((c) => c.objective))].slice(0, 2).join(" · ")
+      : "No active campaigns";
 
   const syncHealthPct =
     account.permissionStatus === "Healthy"
@@ -142,8 +137,7 @@ export default function AdAccountDetailsPage() {
           label="30-Day Spend"
           value={formatExactINR(account.spend30d)}
           valueColor="blue"
-          badge="+14.2%"
-          badgeTone="green"
+          subtitle={`Last sync ${account.lastSync}`}
           icon={<Wallet className="h-4 w-4" />}
         />
         <KpiCard

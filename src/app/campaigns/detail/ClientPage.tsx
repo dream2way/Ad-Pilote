@@ -93,29 +93,25 @@ export default function CampaignDetailsPage() {
           label="Amount Spent"
           value={formatExactINR(campaign.spent)}
           valueColor="blue"
-          badge="+10.2%"
-          badgeTone="green"
+          subtitle={`${formatINR(campaign.dailyBudget)} ${campaign.budgetType === "Lifetime Budget" ? "lifetime" : "/ day"}`}
           icon={<Wallet className="h-4 w-4" />}
         />
         <KpiCard
           label={resultsTitle}
           value={String(campaign.results)}
-          badge="+19.4%"
-          badgeTone="green"
+          subtitle={campaign.status}
           icon={<Users className="h-4 w-4" />}
         />
         <KpiCard
           label={costTitle}
           value={campaign.cpl ? formatExactINR(campaign.cpl) : "—"}
-          badge="-11.0%"
-          badgeTone="green"
+          subtitle={`${campaign.ctr.toFixed(2)}% CTR`}
           icon={<TrendingDown className="h-4 w-4" />}
         />
         <KpiCard
           label="ROAS"
           value={campaign.roas ? `${campaign.roas.toFixed(1)}x` : "—"}
-          badge="+0.6x"
-          badgeTone="green"
+          subtitle={`Freq ${campaign.frequency.toFixed(1)}`}
           icon={<BarChart3 className="h-4 w-4" />}
         />
       </div>

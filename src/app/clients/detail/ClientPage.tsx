@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff, FileText, LayoutGrid, Trash2 } from "lucide-react";
+import { Eye, EyeOff, FileText, LayoutGrid, Pencil, Trash2, X } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -18,6 +18,7 @@ export default function ClientProfilePage() {
     clients,
     adAccounts,
     campaigns,
+    updateClient,
     updateClientNotes,
     toggleClientHidden,
     deleteClient,
@@ -27,7 +28,45 @@ export default function ClientProfilePage() {
   const client = clients.find((c) => c.id === id) ?? clients[0];
   const [editingNotes, setEditingNotes] = React.useState(false);
   const [notesDraft, setNotesDraft] = React.useState(client?.notes ?? "");
+  const [editOpen, setEditOpen] = React.useState(false);
+  const [nameDraft, setNameDraft] = React.useState("");
+  const [legalNameDraft, setLegalNameDraft] = React.useState("");
+  const [contactPersonDraft, setContactPersonDraft] = React.useState("");
+  const [emailDraft, setEmailDraft] = React.useState("");
+  const [phoneDraft, setPhoneDraft] = React.useState("");
+  const [websiteDraft, setWebsiteDraft] = React.useState("");
+  const [industryDraft, setIndustryDraft] = React.useState("");
+  const [teamDraft, setTeamDraft] = React.useState("");
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+
+  const openEditModal = () => {
+    if (!client) return;
+    setNameDraft(client.name);
+    setLegalNameDraft(client.legalName);
+    setContactPersonDraft(client.contactPerson);
+    setEmailDraft(client.email);
+    setPhoneDraft(client.phone);
+    setWebsiteDraft(client.website);
+    setIndustryDraft(client.industry);
+    setTeamDraft(client.assignedTeam);
+    setEditOpen(true);
+  };
+
+  const handleSaveClientDetails = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!client) return;
+    updateClient(client.id, {
+      name: nameDraft || client.name,
+      legalName: legalNameDraft,
+      contactPerson: contactPersonDraft,
+      email: emailDraft,
+      phone: phoneDraft,
+      website: websiteDraft,
+      industry: industryDraft,
+      assignedTeam: teamDraft,
+    });
+    setEditOpen(false);
+  };
 
   if (!client) {
     return (
@@ -122,9 +161,19 @@ export default function ClientProfilePage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left Card */}
         <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] lg:col-span-4 dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Contact &amp; Account Details
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Contact &amp; Account Details
+            </h2>
+            <button
+              type="button"
+              onClick={openEditModal}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1456db] hover:underline dark:text-blue-400"
+            >
+              <Pencil className="h-3 w-3" />
+              <span>Edit</span>
+            </button>
+          </div>
           <dl className="mt-4 space-y-3 text-xs">
             <div className="flex justify-between gap-2">
               <dt className="text-slate-500 dark:text-slate-400">Contact Person:</dt>
@@ -138,19 +187,25 @@ export default function ClientProfilePage() {
             </div>
             <div className="flex justify-between gap-2">
               <dt className="text-slate-500 dark:text-slate-400">Phone:</dt>
-              <dd className="font-medium text-slate-800 dark:text-slate-200">{client.phone}</dd>
+              <dd className="font-medium text-slate-800 dark:text-slate-200">
+                {client.phone || "Not set"}
+              </dd>
             </div>
             <div className="flex justify-between gap-2">
               <dt className="text-slate-500 dark:text-slate-400">Website:</dt>
               <dd>
-                <a
-                  href={client.website}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-medium text-[#1456db] hover:underline dark:text-blue-400"
-                >
-                  {client.website}
-                </a>
+                {client.website ? (
+                  <a
+                    href={client.website}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-[#1456db] hover:underline dark:text-blue-400"
+                  >
+                    {client.website}
+                  </a>
+                ) : (
+                  <span className="text-slate-400">—</span>
+                )}
               </dd>
             </div>
             <div className="flex justify-between gap-2">
@@ -259,6 +314,133 @@ export default function ClientProfilePage() {
           <PaginationBar total={assignedAccounts.length} />
         </div>
       </div>
+      {editOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
+          <form
+            onSubmit={handleSaveClientDetails}
+            className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Edit Contact &amp; Account Details
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                aria-label="Close edit client details"
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Client / Brand Name *
+                </label>
+                <input
+                  required
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Business / Legal Name
+                </label>
+                <input
+                  value={legalNameDraft}
+                  onChange={(e) => setLegalNameDraft(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Contact Person
+                </label>
+                <input
+                  value={contactPersonDraft}
+                  onChange={(e) => setContactPersonDraft(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Phone Number (For Call Ads)
+                </label>
+                <input
+                  type="tel"
+                  value={phoneDraft}
+                  onChange={(e) => setPhoneDraft(e.target.value)}
+                  placeholder="e.g., +91 95970 03029"
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Email
+                </label>
+                <input
+                  type="email"
+                  value={emailDraft}
+                  onChange={(e) => setEmailDraft(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Website
+                </label>
+                <input
+                  value={websiteDraft}
+                  onChange={(e) => setWebsiteDraft(e.target.value)}
+                  placeholder="https://example.in"
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Industry
+                </label>
+                <input
+                  value={industryDraft}
+                  onChange={(e) => setIndustryDraft(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Assigned Team
+                </label>
+                <input
+                  value={teamDraft}
+                  onChange={(e) => setTeamDraft(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#1456db] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1148b8]"
+              >
+                Save Details
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
       {confirmDelete ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
           <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">

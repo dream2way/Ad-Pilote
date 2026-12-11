@@ -42,12 +42,12 @@ export default function MediaAssetDetailsPage() {
   }
 
   const linkedAd = asset.usedInAdId ? ads.find((a) => a.id === asset.usedInAdId) : undefined;
-  const usedInAdName = linkedAd?.name ?? asset.usedInAdName ?? "Ortho-Foam-Video-15s";
-  const campaignName = linkedAd?.campaignName ?? asset.campaignName ?? "Mattress Lead Generation";
+  const usedInAdName = linkedAd?.name ?? asset.usedInAdName ?? "Not linked to an active ad";
+  const campaignName = linkedAd?.campaignName ?? asset.campaignName ?? "Unassigned campaign";
   const cpl =
     linkedAd && linkedAd.leads > 0
       ? calculateCpl(linkedAd.spent, linkedAd.leads)
-      : (asset.cpl ?? 206);
+      : (asset.cpl ?? 0);
   const ctr = linkedAd?.ctr ?? asset.ctr;
   const performanceLabel = asset.performanceLabel ?? (ctr >= 3 ? "Top 10%" : "Active");
   const dimensions = asset.dimensions ?? (asset.type === "Video" ? "1080×1920" : "1080×1080");
@@ -168,7 +168,7 @@ export default function MediaAssetDetailsPage() {
             </p>
 
             <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
-              Performance: {ctr.toFixed(2)}% CTR · {formatExactINR(cpl)} CPL ({performanceLabel})
+              Performance: {ctr.toFixed(2)}% CTR · {cpl > 0 ? `${formatExactINR(cpl)} CPL` : "— CPL"} ({performanceLabel})
             </p>
           </div>
         </div>

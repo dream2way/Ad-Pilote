@@ -28,12 +28,13 @@ function cyclePermission(current: PermissionValue, isClientUser: boolean): Permi
 
 export default function RolePermissionMatrixPage() {
   const { permissionMatrix, savePermissionMatrix } = useAdPilot();
-  const [rows, setRows] = useState<PermissionMatrixRow[]>(permissionMatrix);
+  const [rowsDraft, setRowsDraft] = useState<PermissionMatrixRow[] | null>(null);
+  const rows = rowsDraft ?? permissionMatrix;
 
   const handleToggle = (rowId: string, colKey: RoleColumnKey) => {
     if (colKey === "superAdmin") return;
-    setRows((prev) =>
-      prev.map((row) =>
+    setRowsDraft((prev) =>
+      (prev ?? permissionMatrix).map((row) =>
         row.id === rowId
           ? { ...row, [colKey]: cyclePermission(row[colKey], colKey === "clientUser") }
           : row

@@ -19,6 +19,9 @@ export default function AdSetAnalyticsPage() {
   const positiveCpls = rows.map((s) => s.cpl || 0).filter((v) => v > 0);
   const bestCpl = positiveCpls.length > 0 ? formatExactINR(Math.min(...positiveCpls)) : "—";
   const topPlacement = rows[0]?.placement ?? "—";
+  const totalImpressions = rows.reduce((s, a) => s + a.impressions, 0);
+  const totalReach = rows.reduce((s, a) => s + a.reach, 0);
+  const avgFrequency = totalReach > 0 ? (totalImpressions / totalReach).toFixed(2) : "0.0";
 
   const handleExport = () => {
     downloadCSV(
@@ -54,7 +57,7 @@ export default function AdSetAnalyticsPage() {
         />
         <KpiCard
           label="Avg. Frequency"
-          value="0.0"
+          value={avgFrequency}
           icon={<Repeat className="h-4 w-4" />}
         />
         <KpiCard

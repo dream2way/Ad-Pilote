@@ -55,8 +55,12 @@ export default function AdSetDetailsPage() {
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedBudget = Number(budgetDraft.replace(/[^0-9.]/g, ""));
     updateAdSet(adSet.id, {
-      dailyBudget: Math.max(500, Number(budgetDraft.replace(/[^0-9]/g, "")) || adSet.dailyBudget),
+      dailyBudget:
+        Number.isFinite(parsedBudget) && parsedBudget > 0
+          ? Math.max(500, parsedBudget)
+          : adSet.dailyBudget,
       locations: locationsDraft.trim() || adSet.locations,
       ageRange: ageDraft.trim() || adSet.ageRange,
       placement: placementDraft,
@@ -149,8 +153,7 @@ export default function AdSetDetailsPage() {
         <KpiCard
           label="CTR"
           value={`${adSet.ctr.toFixed(2)}%`}
-          badge="+0.41%"
-          badgeTone="green"
+          subtitle={`${adSet.clicks.toLocaleString("en-IN")} clicks`}
           icon={<MousePointerClick className="h-4 w-4" />}
         />
       </div>
@@ -288,6 +291,10 @@ export default function AdSetDetailsPage() {
                   onChange={(e) => setPlacementDraft(e.target.value)}
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 >
+                  {placementDraft &&
+                  !["Advantage+", "IG Reels", "FB + IG Feed"].includes(placementDraft) ? (
+                    <option value={placementDraft}>{placementDraft}</option>
+                  ) : null}
                   <option>Advantage+</option>
                   <option>IG Reels</option>
                   <option>FB + IG Feed</option>

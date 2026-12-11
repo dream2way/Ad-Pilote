@@ -157,7 +157,8 @@ export default function MediaLibraryPage() {
                 {asset.filename}
               </div>
               <div className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">
-                Used in {asset.activeAdsCount ?? 2} active ads
+                Used in {asset.activeAdsCount ?? 0}{" "}
+                {(asset.activeAdsCount ?? 0) === 1 ? "active ad" : "active ads"}
               </div>
             </div>
           </Link>

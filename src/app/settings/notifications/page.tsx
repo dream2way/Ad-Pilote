@@ -3,23 +3,9 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Bell, Check } from "lucide-react";
-import { useAdPilot } from "@/context/AdPilotContext";
+import { useAdPilot, type NotificationPreferenceItem } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { cn } from "@/lib/format";
-
-interface NotificationPrefRow {
-  id: string;
-  label: string;
-  email: boolean;
-  inApp: boolean;
-}
-
-const INITIAL_PREFS: NotificationPrefRow[] = [
-  { id: "new-leads", label: "New Meta Leads Received", email: true, inApp: true },
-  { id: "cpl-threshold", label: "CPL Exceeds Threshold Alert", email: true, inApp: true },
-  { id: "pending-approval", label: "Pending Automation Approval", email: true, inApp: true },
-  { id: "oauth-expiry", label: "Meta OAuth Token Expiry Warning", email: true, inApp: true },
-];
 
 function CircleToggle({
   checked,
@@ -53,17 +39,22 @@ function CircleToggle({
 }
 
 export default function NotificationSettingsPage() {
-  const { showToast } = useAdPilot();
-  const [prefs, setPrefs] = useState<NotificationPrefRow[]>(INITIAL_PREFS);
+  const { notificationPrefs, updateNotificationPrefs, showToast } = useAdPilot();
+  const [prefsDraft, setPrefsDraft] = useState<NotificationPreferenceItem[] | null>(null);
+  const prefs = prefsDraft ?? notificationPrefs ?? [];
 
   const toggleChannel = (id: string, channel: "email" | "inApp") => {
-    setPrefs((prev) =>
-      prev.map((row) => (row.id === id ? { ...row, [channel]: !row[channel] } : row))
+    setPrefsDraft((prev) =>
+      (prev ?? notificationPrefs ?? []).map((row) =>
+        row.id === id ? { ...row, [channel]: !row[channel] } : row
+      )
     );
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    updateNotificationPrefs(prefs);
+    setPrefsDraft(null);
     showToast("Notification preferences saved", "Alert delivery channels updated.");
   };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Coins, Columns3, UserPlus, Users } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
@@ -13,7 +13,14 @@ import { formatIndianNumber } from "@/lib/format";
 
 export default function LeadsOverviewPage() {
   const { filteredLeads } = useAdPilot();
-  const recentLeads = filteredLeads.slice(0, 3);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(filteredLeads.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const recentLeads = filteredLeads.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
 
   const newCount = filteredLeads.filter((l) => l.status === "New").length;
   const qualifiedCount = filteredLeads.filter((l) => l.status === "Qualified").length;
@@ -159,7 +166,12 @@ export default function LeadsOverviewPage() {
           </table>
         </div>
 
-        <PaginationBar total={recentLeads.length} />
+        <PaginationBar
+          total={filteredLeads.length}
+          page={currentPage}
+          pageSize={pageSize}
+          onPageChange={setPage}
+        />
       </div>
     </div>
   );

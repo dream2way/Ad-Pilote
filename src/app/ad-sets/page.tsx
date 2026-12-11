@@ -23,6 +23,16 @@ export default function AdSetsPage() {
   const [optimizationGoal, setOptimizationGoal] = useState("Leads");
   const [dailyBudget, setDailyBudget] = useState("2500");
 
+  const effectiveCampaignId = campaigns.some((c) => c.id === campaignId)
+    ? campaignId
+    : (campaigns[0]?.id ?? "default-campaign");
+
+  const placementOptions = useMemo(() => {
+    const defaults = ["Advantage+", "IG Reels", "FB + IG Feed"];
+    const dynamic = filteredAdSets.map((s) => s.placement).filter(Boolean);
+    return [...new Set([...defaults, ...dynamic])];
+  }, [filteredAdSets]);
+
   const visibleAdSets = useMemo(() => {
     const q = search.trim().toLowerCase();
     return filteredAdSets.filter((set) => {
@@ -43,7 +53,8 @@ export default function AdSetsPage() {
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const parent = campaigns.find((c) => c.id === campaignId) ?? campaigns[0];
+    const parent = campaigns.find((c) => c.id === effectiveCampaignId) ?? campaigns[0];
+    const parsedBudget = Number(dailyBudget.replace(/[^0-9.]/g, ""));
     addAdSet({
       name: name.trim(),
       campaignId: parent?.id ?? "default-campaign",
@@ -58,7 +69,8 @@ export default function AdSetsPage() {
       optimizationGoal,
       schedule: `Ongoing · Optimization: ${optimizationGoal}`,
       status: "Active",
-      dailyBudget: Math.max(500, Number(dailyBudget.replace(/[^0-9]/g, "")) || 2500),
+      dailyBudget:
+        Number.isFinite(parsedBudget) && parsedBudget > 0 ? Math.max(500, parsedBudget) : 2500,
     });
     setName("");
     setModalOpen(false);
@@ -117,9 +129,11 @@ export default function AdSetsPage() {
                 className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pr-8 pl-3 text-xs font-semibold text-slate-700 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
               >
                 <option>All Placements</option>
-                <option>Advantage+</option>
-                <option>IG Reels</option>
-                <option>FB + IG Feed</option>
+                {placementOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
               </select>
               <ChevronDown className="pointer-events-none absolute top-2.5 right-2.5 h-3.5 w-3.5 text-slate-400" />
             </div>
@@ -229,7 +243,7 @@ export default function AdSetsPage() {
                   Parent Campaign
                 </label>
                 <select
-                  value={campaignId}
+                  value={effectiveCampaignId}
                   onChange={(e) => setCampaignId(e.target.value)}
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 >

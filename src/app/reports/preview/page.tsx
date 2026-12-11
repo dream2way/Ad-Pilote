@@ -33,10 +33,27 @@ function ReportPreviewContent() {
   const cpl = matchedClient
     ? matchedClient.blendedCpl
     : calculateCpl(adSpend, leads);
-  const roas = matchedClient ? matchedClient.roas : 4.2;
+  const roas = matchedClient
+    ? matchedClient.roas
+    : (() => {
+        const roasSpend = clientCampaigns.reduce(
+          (sum, c) => (c.roas > 0 ? sum + c.spent : sum),
+          0
+        );
+        return roasSpend > 0
+          ? Number(
+              (
+                clientCampaigns.reduce(
+                  (sum, c) => (c.roas > 0 ? sum + c.spent * c.roas : sum),
+                  0
+                ) / roasSpend
+              ).toFixed(2)
+            )
+          : 0;
+      })();
 
   const clientTitle = matchedClient?.name ?? selectedAgency;
-  const recipientEmail = matchedClient?.email ?? "";
+  const recipientEmail = matchedClient?.email ?? clients.find((c) => c.email)?.email ?? "";
   const periodLabel = report?.dateRange ?? "Current Period";
   const cardHeadline = report?.title ?? `${clientTitle} — Meta Ads Report`;
 
@@ -83,7 +100,16 @@ function ReportPreviewContent() {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => sendReportEmail(cardHeadline, recipientEmail)}
+            onClick={() => {
+              if (!recipientEmail) {
+                showToast(
+                  "No recipient email configured",
+                  "Add an email address on the client profile before emailing reports."
+                );
+                return;
+              }
+              sendReportEmail(cardHeadline, recipientEmail);
+            }}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <Mail className="h-3.5 w-3.5" />

@@ -17,7 +17,7 @@ const TRIGGER_METRIC_MAP: Record<string, string> = {
 
 export default function CreateAutomationWorkflowPage() {
   const router = useRouter();
-  const { addAutomationRule, clients, selectedClientId } = useAdPilot();
+  const { addAutomationRule, automationRules, clients, selectedClientId } = useAdPilot();
 
   const [ruleName, setRuleName] = useState("Weekend CPL Protection");
   const [safetyModeLabel, setSafetyModeLabel] = useState("Recommend (Require Approval)");
@@ -61,7 +61,11 @@ export default function CreateAutomationWorkflowPage() {
         </div>
 
         <Link
-          href="/automation/builder/rule-1"
+          href={
+            automationRules[0]
+              ? `/automation/builder?id=${automationRules[0].id}`
+              : "/automation/builder"
+          }
           className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
         >
           <Workflow className="h-3.5 w-3.5" />

@@ -18,10 +18,14 @@ export default function CreativeLibraryPage() {
   const [assetType, setAssetType] = useState<MediaAsset["type"]>("Video");
   const [specLabel, setSpecLabel] = useState("15s");
 
+  const effectiveClientId = clients.some((c) => c.id === clientId)
+    ? clientId
+    : (clients[0]?.id ?? "default");
+
   const handleUpload = (e: React.FormEvent) => {
     e.preventDefault();
     if (!filename.trim()) return;
-    const client = clients.find((c) => c.id === clientId) ?? clients[0];
+    const client = clients.find((c) => c.id === effectiveClientId) ?? clients[0];
     const resolvedClientId = client?.id ?? "default";
     const resolvedClientName = client?.name ?? "General";
     const cleanSpec = specLabel.trim() || (assetType === "Video" ? "15s" : "1080×1080");
@@ -136,7 +140,7 @@ export default function CreativeLibraryPage() {
                     Client
                   </label>
                   <select
-                    value={clientId}
+                    value={effectiveClientId}
                     onChange={(e) => setClientId(e.target.value)}
                     className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                   >

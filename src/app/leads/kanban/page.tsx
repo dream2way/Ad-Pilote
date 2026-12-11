@@ -58,6 +58,7 @@ export default function LeadKanbanBoardPage() {
                 key={stage}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
+                  e.preventDefault();
                   const id = e.dataTransfer.getData("text/plain");
                   if (id) moveLeadStage(id, stage);
                 }}

@@ -96,9 +96,15 @@ export default function UserProfilePage() {
               required
               type="email"
               value={email}
+              readOnly={Boolean(user)}
               onChange={(e) => setEmailDraft(e.target.value)}
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 read-only:bg-slate-50 read-only:text-slate-500 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:read-only:bg-slate-900 dark:read-only:text-slate-400"
             />
+            {user ? (
+              <p className="mt-1 text-[11px] text-slate-400">
+                Sign-in email is managed via your authentication provider.
+              </p>
+            ) : null}
           </div>
         </div>
 

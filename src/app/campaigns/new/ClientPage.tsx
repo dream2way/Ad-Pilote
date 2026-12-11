@@ -90,9 +90,21 @@ export default function CreateCampaignWizardPage() {
   const [cta, setCta] = useState("Learn More");
 
   const meta = STEP_META[step - 1];
-  const numericBudget = Math.max(500, Number(budgetAmount.replace(/[^0-9]/g, "")) || 5000);
+  const parsedBudget = Number(budgetAmount.replace(/[^0-9.]/g, ""));
+  const numericBudget =
+    Number.isFinite(parsedBudget) && parsedBudget > 0 ? Math.max(500, parsedBudget) : 5000;
 
-  const [selectedClientId, selectedAdAccountId] = clientAccountKey.split("|");
+  const healthyAccounts = adAccounts.filter((a) => a.permissionStatus !== "Auth Expired");
+  const effectiveClientAccountKey =
+    clientAccountKey !== "default|unassigned"
+      ? clientAccountKey
+      : healthyAccounts[0]
+        ? `${healthyAccounts[0].clientId}|${healthyAccounts[0].id}`
+        : "default|unassigned";
+  const [selectedClientId, selectedAdAccountId] = effectiveClientAccountKey.split("|");
+  const effectiveAssetId = mediaAssets.some((m) => m.id === selectedAssetId)
+    ? selectedAssetId
+    : (mediaAssets[0]?.id ?? "");
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? clients[0];
   const resolvedClientId = selectedClient?.id ?? "default";
   const resolvedClientName = selectedClient?.name ?? "General";
@@ -140,7 +152,7 @@ export default function CreateCampaignWizardPage() {
       dailyBudget: numericBudget,
     });
 
-    const chosenMedia = mediaAssets.find((m) => m.id === selectedAssetId) ?? mediaAssets[0];
+    const chosenMedia = mediaAssets.find((m) => m.id === effectiveAssetId) ?? mediaAssets[0];
 
     addAd({
       name: `${campaign.name.split(" ")[0]}-Primary-Ad`,
@@ -288,7 +300,13 @@ export default function CreateCampaignWizardPage() {
               <button
                 key={num}
                 type="button"
-                onClick={() => setStep(num)}
+                onClick={() => {
+                  if (num > 1 && !campaignName.trim()) {
+                    showToast("Campaign name required", "Enter a campaign name before continuing.", "warning");
+                    return;
+                  }
+                  setStep(num);
+                }}
                 className={cn(
                   "rounded-lg py-2 text-center text-xs font-semibold transition",
                   isActive
@@ -324,7 +342,7 @@ export default function CreateCampaignWizardPage() {
                 Client &amp; Ad Account *
               </label>
               <select
-                value={clientAccountKey}
+                value={effectiveClientAccountKey}
                 onChange={(e) => setClientAccountKey(e.target.value)}
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               >
@@ -560,7 +578,7 @@ export default function CreateCampaignWizardPage() {
                 Creative Media Asset (Creative Library)
               </label>
               <select
-                value={selectedAssetId}
+                value={effectiveAssetId}
                 onChange={(e) => setSelectedAssetId(e.target.value)}
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               >
@@ -611,6 +629,9 @@ export default function CreateCampaignWizardPage() {
                 <option>Learn More</option>
                 <option>Shop Now</option>
                 <option>Sign Up</option>
+                <option>Book Now</option>
+                <option>Contact Us</option>
+                <option>Call Now</option>
               </select>
             </div>
           </div>
@@ -619,22 +640,30 @@ export default function CreateCampaignWizardPage() {
         {/* Step 5 */}
         {step === 5 ? (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
-              <BadgeCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Pre-flight Validation Passed: All required Meta fields verified.</span>
-            </div>
+            {campaignName.trim() ? (
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+                <BadgeCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Pre-flight Validation Passed: All required Meta fields verified.</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+                <span>Campaign name is required before publishing.</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/50 p-5 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-950/50">
               <div>
                 <div className="text-[11px] font-medium text-slate-500">Campaign Name</div>
                 <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
-                  {campaignName}
+                  {campaignName.trim() || "Untitled Campaign"}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-500">Objective &amp; Budget</div>
                 <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
-                  {mappedObjective} · {formatINR(numericBudget)} / day {cboEnabled ? "(CBO)" : ""}
+                  {mappedObjective} · {formatINR(numericBudget)}{" "}
+                  {budgetType === "Lifetime Budget" ? "lifetime" : "/ day"}{" "}
+                  {cboEnabled ? "(CBO)" : ""}
                 </div>
               </div>
               <div>
@@ -644,9 +673,16 @@ export default function CreateCampaignWizardPage() {
                 </div>
               </div>
               <div>
-                <div className="text-[11px] font-medium text-slate-500">Estimated Weekly Spend</div>
+                <div className="text-[11px] font-medium text-slate-500">
+                  {budgetType === "Lifetime Budget"
+                    ? "Total Lifetime Budget"
+                    : "Estimated Weekly Spend"}
+                </div>
                 <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
-                  {formatINR(numericBudget * 7)} (Pending Meta confirmation)
+                  {budgetType === "Lifetime Budget"
+                    ? formatINR(numericBudget)
+                    : formatINR(numericBudget * 7)}{" "}
+                  (Pending Meta confirmation)
                 </div>
               </div>
             </div>
@@ -692,7 +728,14 @@ export default function CreateCampaignWizardPage() {
             ) : (
               <button
                 type="button"
-                onClick={() => createRecords("Active")}
+                onClick={() => {
+                  if (!campaignName.trim()) {
+                    showToast("Campaign name required", "Enter a campaign name before submitting.", "warning");
+                    setStep(1);
+                    return;
+                  }
+                  createRecords("Active");
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#1456db] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
               >
                 <UploadCloud className="h-3.5 w-3.5" />

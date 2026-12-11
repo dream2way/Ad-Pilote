@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
@@ -63,12 +63,12 @@ const PLANS: SubscriptionPlan[] = [
 ];
 
 export default function SubscriptionPlansPage() {
-  const { showToast } = useAdPilot();
-  const [activePlan, setActivePlan] = useState<PlanId>("agency");
+  const { subscriptionPlan, setSubscriptionPlan, showToast } = useAdPilot();
+  const activePlan = subscriptionPlan;
 
   const handleSelectPlan = (plan: SubscriptionPlan) => {
     if (plan.id === activePlan) return;
-    setActivePlan(plan.id);
+    setSubscriptionPlan(plan.id);
     showToast("Subscription tier updated", `Switched workspace plan to ${plan.name}.`);
   };
 

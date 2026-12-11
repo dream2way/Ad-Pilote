@@ -12,12 +12,24 @@ import { cn } from "@/lib/format";
 export default function LeadDetailsPage() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id");
-  const { leads, moveLeadStage, assignLead, addLeadNote } = useAdPilot();
+  const { leads, teamMembers, moveLeadStage, assignLead, addLeadNote } = useAdPilot();
 
   const lead = leads.find((l) => l.id === id) ?? leads[0];
   const [note, setNote] = useState("");
   const [assignee, setAssignee] = useState(lead?.assignedTo ?? "Unassigned");
   const [assignOpen, setAssignOpen] = useState(false);
+
+  const assigneeOptions = Array.from(
+    new Set([
+      "Unassigned",
+      ...teamMembers.map((m) => m.name),
+      "Ananya Rao",
+      "Rohan Verma",
+      "Priya Nair",
+      "Kabir Mehta",
+      ...(assignee ? [assignee] : []),
+    ])
+  );
 
   if (!lead) {
     return (
@@ -93,10 +105,11 @@ export default function LeadDetailsPage() {
             onChange={(e) => setAssignee(e.target.value)}
             className="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
           >
-            <option>Ananya Rao</option>
-            <option>Rohan Verma</option>
-            <option>Priya Nair</option>
-            <option>Kabir Mehta</option>
+            {assigneeOptions.map((member) => (
+              <option key={member} value={member}>
+                {member}
+              </option>
+            ))}
           </select>
           <button
             type="button"

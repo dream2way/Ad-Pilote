@@ -8,6 +8,23 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 import type { ScheduledReport } from "@/lib/types";
 
+function computeNextRunDate(frequency: string): string {
+  const now = new Date();
+  const target = new Date(now);
+  if (frequency.includes("1st")) {
+    target.setMonth(target.getMonth() + 1, 1);
+  } else {
+    const targetDay = frequency.toLowerCase().includes("friday") ? 5 : 1;
+    const diff = (targetDay - now.getDay() + 7) % 7 || 7;
+    target.setDate(now.getDate() + diff);
+  }
+  return target.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export default function ScheduledReportsPage() {
   const {
     scheduledReports,
@@ -24,6 +41,9 @@ export default function ScheduledReportsPage() {
   const [recipients, setRecipients] = useState(clients[0]?.email ?? "");
   const [format, setFormat] = useState<ScheduledReport["format"]>("PDF");
 
+  const effectiveClientId =
+    clients.some((c) => c.id === clientId) ? clientId : (clients[0]?.id ?? "all");
+
   const visibleSchedules = useMemo(() => {
     if (selectedClientId === "all") return scheduledReports;
     return scheduledReports.filter((s) => s.clientId === selectedClientId);
@@ -32,7 +52,7 @@ export default function ScheduledReportsPage() {
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !recipients.trim()) return;
-    const client = clients.find((c) => c.id === clientId) ?? clients[0];
+    const client = clients.find((c) => c.id === effectiveClientId) ?? clients[0];
     addScheduledReport({
       name: name.trim(),
       clientId: client?.id ?? "all",
@@ -40,7 +60,7 @@ export default function ScheduledReportsPage() {
       frequency,
       recipients: recipients.trim(),
       format,
-      nextRun: frequency.includes("1st") ? "Jan 1, 2027" : "Dec 7, 2026",
+      nextRun: computeNextRunDate(frequency),
     });
     setName("");
     setModalOpen(false);
@@ -62,7 +82,14 @@ export default function ScheduledReportsPage() {
 
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={() => {
+            const firstClient = clients[0];
+            if (firstClient && !clients.some((c) => c.id === clientId)) {
+              setClientId(firstClient.id);
+              if (!recipients.trim()) setRecipients(firstClient.email);
+            }
+            setModalOpen(true);
+          }}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -177,7 +204,7 @@ export default function ScheduledReportsPage() {
                     Client
                   </label>
                   <select
-                    value={clientId}
+                    value={effectiveClientId}
                     onChange={(e) => {
                       const nextId = e.target.value;
                       setClientId(nextId);

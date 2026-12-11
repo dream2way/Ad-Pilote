@@ -7,35 +7,24 @@ import { ArrowLeft, Save } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { formatINR } from "@/lib/format";
-import type { CampaignStatus } from "@/lib/types";
+import type { Campaign, CampaignStatus } from "@/lib/types";
 
-export default function EditCampaignPage() {
-  const searchParams = useSearchParams();
-  const id = searchParams.get("id");
+function EditCampaignForm({ campaign }: { campaign: Campaign }) {
   const router = useRouter();
-  const { campaigns, updateCampaign } = useAdPilot();
+  const { updateCampaign } = useAdPilot();
 
-  const campaign = campaigns.find((c) => c.id === id) ?? campaigns[0];
-
-  const [name, setName] = useState(campaign?.name ?? "");
-  const [status, setStatus] = useState<CampaignStatus>(campaign?.status ?? "Draft");
-  const [budget, setBudget] = useState(formatINR(campaign?.dailyBudget ?? 1000));
-  const [bidStrategy, setBidStrategy] = useState(campaign?.bidStrategy ?? "Highest Volume");
-
-  if (!campaign) {
-    return (
-      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-        No campaign found.{" "}
-        <Link href="/campaigns" className="font-semibold text-[#1456db] hover:underline">
-          Back to Campaigns
-        </Link>
-      </div>
-    );
-  }
+  const [name, setName] = useState(campaign.name);
+  const [status, setStatus] = useState<CampaignStatus>(campaign.status);
+  const [budget, setBudget] = useState(formatINR(campaign.dailyBudget));
+  const [bidStrategy, setBidStrategy] = useState(campaign.bidStrategy);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    const numericBudget = Math.max(500, Number(budget.replace(/[^0-9]/g, "")) || campaign.dailyBudget);
+    const parsedBudget = Number(budget.replace(/[^0-9.]/g, ""));
+    const numericBudget =
+      Number.isFinite(parsedBudget) && parsedBudget > 0
+        ? Math.max(500, parsedBudget)
+        : campaign.dailyBudget;
     updateCampaign(campaign.id, {
       name: name.trim() || campaign.name,
       status,
@@ -119,6 +108,14 @@ export default function EditCampaignPage() {
               onChange={(e) => setBidStrategy(e.target.value)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             >
+              {![
+                "Highest Volume",
+                "Lowest Cost",
+                "Cost Cap",
+                "ROAS Goal",
+              ].includes(bidStrategy) ? (
+                <option value={bidStrategy}>{bidStrategy}</option>
+              ) : null}
               <option>Highest Volume</option>
               <option>Lowest Cost</option>
               <option>Cost Cap</option>
@@ -145,4 +142,25 @@ export default function EditCampaignPage() {
       </form>
     </div>
   );
+}
+
+export default function EditCampaignPage() {
+  const searchParams = useSearchParams();
+  const id = searchParams.get("id");
+  const { campaigns } = useAdPilot();
+
+  const campaign = campaigns.find((c) => c.id === id) ?? campaigns[0];
+
+  if (!campaign) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        No campaign found.{" "}
+        <Link href="/campaigns" className="font-semibold text-[#1456db] hover:underline">
+          Back to Campaigns
+        </Link>
+      </div>
+    );
+  }
+
+  return <EditCampaignForm key={campaign.id} campaign={campaign} />;
 }

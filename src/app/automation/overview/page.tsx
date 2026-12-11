@@ -67,7 +67,11 @@ export default function AutomationOverviewPage() {
             <span>Pending Approvals ({pendingApprovalsCount})</span>
           </Link>
           <Link
-            href="/automation/builder/rule-1"
+            href={
+              automationRules[0]
+                ? `/automation/builder?id=${automationRules[0].id}`
+                : "/automation/builder"
+            }
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
           >
             <Workflow className="h-3.5 w-3.5" />

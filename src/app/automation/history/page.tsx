@@ -13,6 +13,7 @@ export default function AutomationHistoryPage() {
   const {
     executionLogs,
     automationRules,
+    adAccounts,
     campaigns,
     filteredCampaigns,
     filteredAccounts,
@@ -70,7 +71,8 @@ export default function AutomationHistoryPage() {
   const getTargetHref = (targetName: string) => {
     const matchedCampaign = campaigns.find((c) => c.name === targetName);
     if (matchedCampaign) return `/campaigns/detail?id=${matchedCampaign.id}`;
-    if (targetName === "Old Promo Account") return "/ad-accounts/act_110294812";
+    const matchedAccount = adAccounts.find((a) => a.name === targetName);
+    if (matchedAccount) return `/ad-accounts/detail?id=${matchedAccount.id}`;
     return null;
   };
 

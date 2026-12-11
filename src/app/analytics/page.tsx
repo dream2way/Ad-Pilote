@@ -23,15 +23,19 @@ export default function AnalyticsOverviewPage() {
   const visibleRows = useMemo(() => {
     return filteredAccounts.map((acc) => {
       const accCampaigns = filteredCampaigns.filter((c) => c.adAccountId === acc.id);
-      const spend = roundCurrency(acc.spend30d || accCampaigns.reduce((s, c) => s + c.spent, 0));
+      const spend = roundCurrency(
+        accCampaigns.length > 0
+          ? accCampaigns.reduce((s, c) => s + c.spent, 0)
+          : acc.spend30d
+      );
       const impressions = accCampaigns.reduce((s, c) => s + c.impressions, 0);
       const clicks = accCampaigns.reduce((s, c) => s + c.clicks, 0);
       const leads = accCampaigns.reduce((s, c) => s + c.results, 0);
       const ctr = impressions > 0 ? `${((clicks / impressions) * 100).toFixed(2)}%` : "0.00%";
       const cpl = calculateCpl(spend, leads);
       const roasNum =
-        accCampaigns.length > 0
-          ? accCampaigns.reduce((s, c) => s + c.roas, 0) / accCampaigns.length
+        spend > 0
+          ? accCampaigns.reduce((s, c) => s + c.roas * c.spent, 0) / spend
           : 0;
       return {
         accountId: acc.id,
@@ -60,10 +64,10 @@ export default function AnalyticsOverviewPage() {
   const blendedCtr =
     totalImpressions > 0 ? `${((totalClicks / totalImpressions) * 100).toFixed(2)}%` : "0.00%";
   const blendedRoas =
-    visibleRows.length > 0
+    totalSpend > 0
       ? `${(
-          visibleRows.reduce((sum, r) => sum + Number.parseFloat(r.roas), 0) /
-          visibleRows.length
+          visibleRows.reduce((sum, r) => sum + Number.parseFloat(r.roas) * r.spend, 0) /
+          totalSpend
         ).toFixed(1)}x`
       : "0.0x";
 
@@ -164,7 +168,7 @@ export default function AnalyticsOverviewPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {visibleRows.map((row) => (
-                <tr key={row.account} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <tr key={row.accountId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
                     <Link
                       href={`/ad-accounts/detail?id=${row.accountId}`}

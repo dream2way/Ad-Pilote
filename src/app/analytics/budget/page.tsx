@@ -18,7 +18,7 @@ export default function BudgetAnalyticsPage() {
   const visibleRows = useMemo(() => {
     const filteredClients =
       selectedClientId === "all"
-        ? clients
+        ? clients.filter((c) => !c.hidden)
         : clients.filter((c) => c.id === selectedClientId);
     return filteredClients.map((client) => {
       const clientAccounts = filteredAccounts.filter((a) => a.clientId === client.id);
@@ -43,7 +43,10 @@ export default function BudgetAnalyticsPage() {
   const spendToDate = roundCurrency(visibleRows.reduce((sum, r) => sum + r.spent30d, 0));
   const pacingBadge =
     monthlyCap > 0 ? `${((spendToDate / monthlyCap) * 100).toFixed(1)}% paced` : "0.0% paced";
-  const projectedEom = roundCurrency(spendToDate * 1.12);
+  const now = new Date();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const elapsedDays = Math.max(now.getDate(), 1);
+  const projectedEom = roundCurrency(spendToDate * (daysInMonth / elapsedDays));
   const underPacedCount = visibleRows.filter((r) => r.status === "Under-paced").length;
 
   const handleExport = () => {
@@ -161,7 +164,10 @@ export default function BudgetAnalyticsPage() {
                     {formatExactINR(row.dailyAvg)}
                   </td>
                   <td className="px-5 py-3.5 text-right">
-                    <StatusBadge label={row.status} variant="green" />
+                    <StatusBadge
+                      label={row.status}
+                      variant={row.status === "Under-paced" ? "amber" : "green"}
+                    />
                   </td>
                 </tr>
               ))}

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Eye } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
+import { resolveDateWindow } from "@/lib/date-range";
 import type { GeneratedReport } from "@/lib/types";
 
 const REPORT_TYPES: Array<{ label: string; type: GeneratedReport["type"] }> = [
@@ -43,12 +44,23 @@ export default function CreateReportPage() {
       FORMAT_OPTIONS.find((f) => f.label === formatLabel)?.value ?? "PDF";
     const matchedClient = clients.find((c) => c.name === clientScope);
 
+    const resolvedWindow =
+      dateRange === "Last 30 Days"
+        ? resolveDateWindow({ preset: "last_30d" }).label
+        : dateRange === "Last 7 Days"
+          ? resolveDateWindow({ preset: "last_7d" }).label
+          : dateRange === "This Month"
+            ? resolveDateWindow({ preset: "this_month" }).label
+            : dateRange === "Last Month"
+              ? resolveDateWindow({ preset: "last_month" }).label
+              : resolveDateWindow({ preset: "last_90d" }).label;
+
     const created = addGeneratedReport({
       title: `${clientScope} — ${reportTypeLabel}`,
       type: matchedType,
       clientId: matchedClient?.id ?? "all",
       clientName: clientScope,
-      dateRange: dateRange === "Last 30 Days" ? "Nov 1 – Nov 30" : dateRange,
+      dateRange: resolvedWindow,
       format: matchedFormat,
     });
     router.push(`/reports/preview?reportId=${created.id}`);
@@ -128,8 +140,9 @@ export default function CreateReportPage() {
             >
               <option>Last 30 Days</option>
               <option>Last 7 Days</option>
-              <option>Nov 1 – Nov 30, 2026</option>
-              <option>This Quarter</option>
+              <option>This Month</option>
+              <option>Last Month</option>
+              <option>Last 90 Days</option>
             </select>
           </div>
 

@@ -14,7 +14,9 @@ export default function AIBudgetPlannerPage() {
   const [priority, setPriority] = useState("Maximize Qualified Leads");
   const [applied, setApplied] = useState(false);
 
-  const numericBudget = Math.max(50000, Number(budgetInput.replace(/[^0-9]/g, "")) || 550000);
+  const parsedBudget = Number(budgetInput.replace(/[^0-9.]/g, ""));
+  const numericBudget =
+    Number.isFinite(parsedBudget) && parsedBudget > 0 ? Math.max(50000, parsedBudget) : 550000;
 
   const plan = useMemo(
     () =>

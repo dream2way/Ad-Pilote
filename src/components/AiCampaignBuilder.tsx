@@ -143,8 +143,9 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
     | "More Volume"
     | "Direct Phone Call (Call Now)"
     | "Website Conversion"
-  >("Qualified Low-CPL (Anti-Spam)");
+  >("Direct Phone Call (Call Now)");
   const [callPhoneNumber, setCallPhoneNumber] = useState("");
+  const [callPhoneTouched, setCallPhoneTouched] = useState(false);
   const [qualifierQuestion, setQualifierQuestion] = useState("");
   const [salesTeamHours, setSalesTeamHours] = useState("9:00 AM – 9:00 PM IST");
   const [scheduleLaunchMode, setScheduleLaunchMode] = useState<"recommended" | "immediate">(
@@ -191,6 +192,9 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
     metaCreds.pages.find((p) => p.id === selectedPageId) ?? metaCreds.pages[0];
   const activePageId = selectedPage?.id ?? "";
   const activePageToken = selectedPage?.accessToken ?? "";
+  const effectiveLibraryAssetId = mediaAssets.some((m) => m.id === selectedLibraryAssetId)
+    ? selectedLibraryAssetId
+    : (mediaAssets[0]?.id ?? "");
 
   useEffect(() => {
     return () => {
@@ -242,7 +246,9 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
   const resolvedClientName = selectedClient?.name ?? "General";
   const isDirectCall =
     objective === "Leads" && leadFormType === "Direct Phone Call (Call Now)";
-  const effectiveCallPhone = callPhoneNumber.trim() || selectedClient?.phone?.trim() || "";
+  const effectiveCallPhone = callPhoneTouched
+    ? callPhoneNumber.trim()
+    : callPhoneNumber.trim() || selectedClient?.phone?.trim() || "";
 
   const accountFund = selectedAccount ? formatAccountFundSummary(selectedAccount) : null;
 
@@ -272,7 +278,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
     e.preventDefault();
     const numericBudget = Math.max(500, Number(budgetInput.replace(/[^0-9.]/g, "")) || 5000);
     const parsedTargetCpl = Number(targetCplInput.replace(/[^0-9.]/g, ""));
-    const libAsset = mediaAssets.find((m) => m.id === selectedLibraryAssetId);
+    const libAsset = mediaAssets.find((m) => m.id === effectiveLibraryAssetId);
 
     const brief: AiCampaignBrief = {
       clientId: resolvedClientId,
@@ -356,7 +362,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
 
   const handleSaveLocally = (status: "Active" | "Draft") => {
     if (!blueprint) return;
-    let mediaId = mediaMode === "library" ? selectedLibraryAssetId : undefined;
+    let mediaId = mediaMode === "library" ? effectiveLibraryAssetId : undefined;
 
     if (mediaMode === "upload" && inspectedMedia) {
       const savedAsset = addMediaAsset({
@@ -494,7 +500,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
             : undefined,
         callPhoneNumber: isDirectCall ? effectiveCallPhone : undefined,
         destinationUrl: destinationUrl || selectedClient?.website,
-        libraryMediaId: mediaMode === "library" ? selectedLibraryAssetId : undefined,
+        libraryMediaId: mediaMode === "library" ? effectiveLibraryAssetId : undefined,
         uploadedFile: mediaMode === "upload" ? uploadedFile : null,
         videoThumbnailBlob: mediaMode === "upload" ? inspectedMedia?.thumbnailBlob ?? null : null,
         startTimeIso: effectiveStartIso,
@@ -592,7 +598,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
             </label>
             <select
               id="ai-client-account"
-              value={clientAccountKey}
+              value={effectiveAccountKey}
               onChange={(e) => setClientAccountKey(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             >
@@ -641,7 +647,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                 onChange={(e) => setObjective(e.target.value as CampaignObjective)}
                 className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               >
-                <option value="Leads">Marketing Leads (Instant Forms)</option>
+                <option value="Leads">Marketing Leads (Calls / Forms)</option>
                 <option value="Conversions">Website Conversions</option>
                 <option value="Sales">Sales / Catalog</option>
                 <option value="Engagement">Engagement / Messages</option>
@@ -670,14 +676,14 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                 }
                 className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               >
-                <option value="Qualified Low-CPL (Anti-Spam)">
-                  Qualified Low-CPL (Anti-Spam · Recommended)
-                </option>
-                <option value="Higher Intent">Higher Intent (Review Slider)</option>
-                <option value="More Volume">More Volume (Fast Form)</option>
                 <option value="Direct Phone Call (Call Now)">
-                  Direct Phone Call (Call Now · Calls Placed)
+                  Direct Phone Call (Call Now · Recommended)
                 </option>
+                <option value="Qualified Low-CPL (Anti-Spam)">
+                  Qualified Low-CPL Instant Form (Anti-Spam)
+                </option>
+                <option value="Higher Intent">Higher Intent Instant Form (Review Slider)</option>
+                <option value="More Volume">More Volume Instant Form (Fast Form)</option>
                 <option value="Website Conversion">Website Landing Page</option>
               </select>
             </div>
@@ -694,8 +700,11 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
               <input
                 id="ai-call-phone"
                 type="tel"
-                value={callPhoneNumber || selectedClient?.phone || ""}
-                onChange={(e) => setCallPhoneNumber(e.target.value)}
+                value={callPhoneTouched ? callPhoneNumber : callPhoneNumber || selectedClient?.phone || ""}
+                onChange={(e) => {
+                  setCallPhoneTouched(true);
+                  setCallPhoneNumber(e.target.value);
+                }}
                 placeholder="e.g., +91 98765 43210"
                 className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               />
@@ -970,7 +979,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
               <div className="mt-3">
                 <select
                   aria-label="Select Media Library Asset"
-                  value={selectedLibraryAssetId}
+                  value={effectiveLibraryAssetId}
                   onChange={(e) => setSelectedLibraryAssetId(e.target.value)}
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
@@ -1390,7 +1399,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                     </label>
                     <select
                       aria-label="Facebook Page Identity"
-                      value={selectedPageId}
+                      value={activePageId}
                       onChange={(e) => setSelectedPageId(e.target.value)}
                       className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                     >
@@ -1414,8 +1423,11 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                       </label>
                       <input
                         type="tel"
-                        value={callPhoneNumber || selectedClient?.phone || ""}
-                        onChange={(e) => setCallPhoneNumber(e.target.value)}
+                        value={callPhoneTouched ? callPhoneNumber : callPhoneNumber || selectedClient?.phone || ""}
+                        onChange={(e) => {
+                          setCallPhoneTouched(true);
+                          setCallPhoneNumber(e.target.value);
+                        }}
                         placeholder="e.g., +91 98765 43210"
                         className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                       />
@@ -1500,7 +1512,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                     clientId: resolvedClientId,
                     adAccountId: selectedAdAccountId || "unassigned",
                     selectedMediaId:
-                      mediaMode === "library" ? selectedLibraryAssetId : undefined,
+                      mediaMode === "library" ? effectiveLibraryAssetId : undefined,
                     fbPageName: selectedPage?.name,
                     igHandle: selectedPage?.instagramHandle,
                   })

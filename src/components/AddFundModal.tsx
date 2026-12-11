@@ -38,7 +38,8 @@ export function AddFundModal({ account, onClose }: AddFundModalProps) {
 
   const fund = formatAccountFundSummary(liveAccount);
   const billingUrl = getMetaBillingUrl(liveAccount.id);
-  const currencySymbol = liveAccount.currency === "INR" ? "₹" : `${liveAccount.currency} `;
+  const currencyCode = liveAccount.currency.split(/\s+/)[0].toUpperCase();
+  const currencySymbol = currencyCode === "INR" ? "₹" : `${currencyCode} `;
   const parsedAmount = Number(amountInput);
   const hasValidAmount = amountInput.trim() !== "" && Number.isFinite(parsedAmount) && parsedAmount > 0;
 

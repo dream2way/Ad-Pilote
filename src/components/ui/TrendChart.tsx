@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import type { DailyMetricPoint } from "@/lib/types";
+import React, { useId, useState } from "react";
+import type { Campaign, DailyMetricPoint } from "@/lib/types";
 import { formatFullDate } from "@/lib/date-range";
 import { formatExactINR, formatIndianNumber } from "@/lib/format";
 
@@ -31,6 +31,7 @@ export function TrendChart({
   showAxes = true,
 }: TrendChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const gradientId = useId();
 
   if (data.length === 0) {
     return (
@@ -126,7 +127,7 @@ export function TrendChart({
           onMouseLeave={() => setHoverIdx(null)}
         >
           <defs>
-            <linearGradient id="primaryAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={primary.color} stopOpacity="0.16" />
               <stop offset="100%" stopColor={primary.color} stopOpacity="0.01" />
             </linearGradient>
@@ -163,7 +164,7 @@ export function TrendChart({
           })}
 
           {/* Area fill */}
-          <path d={primaryAreaPath} fill="url(#primaryAreaGrad)" />
+          <path d={primaryAreaPath} fill={`url(#${gradientId})`} />
 
           {/* Secondary Line */}
           {secondary ? (
@@ -300,9 +301,11 @@ export function TrendChart({
 
 export function OverviewTrendChart({
   data,
+  campaigns = [],
   activeTab,
 }: {
   data: DailyMetricPoint[];
+  campaigns?: Campaign[];
   activeTab: "Spend & Leads" | "CPL & ROAS" | "Reach & Impressions" | "Campaigns";
 }) {
   if (activeTab === "CPL & ROAS") {
@@ -344,22 +347,42 @@ export function OverviewTrendChart({
     );
   }
   if (activeTab === "Campaigns") {
+    const topCampaigns = [...campaigns]
+      .sort((a, b) => b.spent - a.spent)
+      .slice(0, 6);
+    if (topCampaigns.length === 0) {
+      return (
+        <div className="flex h-[220px] items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
+          No campaigns available to compare yet.
+        </div>
+      );
+    }
+    const maxSpend = Math.max(...topCampaigns.map((c) => c.spent), 1);
     return (
-      <TrendChart
-        data={data}
-        primary={{
-          label: "Campaign Spend (₹)",
-          color: "#1456db",
-          getValue: (d) => d.spend,
-          formatValue: (v) => formatExactINR(v),
-        }}
-        secondary={{
-          label: "Leads",
-          color: "#f59e0b",
-          getValue: (d) => d.leads,
-          formatValue: (v) => `${v} leads`,
-        }}
-      />
+      <div className="space-y-3 py-1">
+        {topCampaigns.map((camp) => {
+          const widthPct = Math.max(4, Math.round((camp.spent / maxSpend) * 100));
+          return (
+            <div key={camp.id} className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                  {camp.name}
+                </span>
+                <span className="shrink-0 tabular-nums text-slate-600 dark:text-slate-300">
+                  {formatExactINR(camp.spent)} · {camp.results} {camp.resultsUnit}
+                  {camp.cpl > 0 ? ` (${formatExactINR(camp.cpl)} CPL)` : ""}
+                </span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div
+                  className="h-full rounded-full bg-[#1456db] transition-all"
+                  style={{ width: `${widthPct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
     );
   }
 

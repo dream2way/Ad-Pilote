@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
-import { getFirebaseServices } from "@/lib/firebase/config";
+import { getFirebaseServices, isFirebaseConfigured } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
 import {
   buildLocalCampaignBlueprint,
@@ -98,8 +98,26 @@ interface IntegrationSettings {
   metaTokenType?: "system_user" | "user" | "unknown";
 }
 
+export interface WorkspacePreferences {
+  currency: string;
+  timezone: string;
+  defaultSafetyMode: string;
+}
+
+export interface NotificationPreferenceItem {
+  id: string;
+  label: string;
+  email: boolean;
+  inApp: boolean;
+}
+
+export type SubscriptionPlanId = "free" | "pro" | "agency";
+
 interface PersistedState {
   selectedAgency?: string;
+  workspacePreferences?: WorkspacePreferences;
+  notificationPrefs?: NotificationPreferenceItem[];
+  subscriptionPlan?: SubscriptionPlanId;
   clients: Client[];
   adAccounts: MetaAdAccount[];
   campaigns: Campaign[];
@@ -156,6 +174,18 @@ function getInitialPersistedState(): PersistedState {
       webhookUrl: "",
       metaAppId: getEnvMetaAppId(),
     },
+    workspacePreferences: {
+      currency: "INR (₹) — Indian Rupee",
+      timezone: "Asia/Kolkata (IST +05:30)",
+      defaultSafetyMode: "Recommend (Approval Required)",
+    },
+    notificationPrefs: [
+      { id: "new-leads", label: "New Meta Leads Received", email: true, inApp: true },
+      { id: "cpl-threshold", label: "CPL Exceeds Threshold Alert", email: true, inApp: true },
+      { id: "pending-approval", label: "Pending Automation Approval", email: true, inApp: true },
+      { id: "oauth-expiry", label: "Meta OAuth Token Expiry Warning", email: true, inApp: true },
+    ],
+    subscriptionPlan: "agency",
     appliedDiagnosticIds: [],
   };
 }
@@ -244,14 +274,16 @@ function reconcileAccountEntities(params: {
 function getClientSnapshot(): PersistedState {
   if (!storageLoaded && typeof window !== "undefined") {
     storageLoaded = true;
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as Partial<PersistedState>;
-        clientState = { ...SERVER_SNAPSHOT, ...parsed };
+    if (!isFirebaseConfigured()) {
+      try {
+        const saved = window.localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved) as Partial<PersistedState>;
+          clientState = { ...SERVER_SNAPSHOT, ...parsed };
+        }
+      } catch {
+        // Ignore storage read errors
       }
-    } catch {
-      // Ignore storage read errors
     }
   }
   return clientState;
@@ -294,6 +326,9 @@ function getServerThemeSnapshot(): "light" | "dark" {
 interface AdPilotContextValue extends PersistedState {
   selectedAgency: string;
   setSelectedAgency: (agency: string) => void;
+  updateWorkspacePreferences: (patch: Partial<WorkspacePreferences>) => void;
+  updateNotificationPrefs: (prefs: NotificationPreferenceItem[]) => void;
+  setSubscriptionPlan: (plan: SubscriptionPlanId) => void;
   selectedClientId: string;
   setSelectedClientId: (clientId: string) => void;
   selectedAccountId: string;
@@ -332,6 +367,22 @@ interface AdPilotContextValue extends PersistedState {
 
   // Mutations
   addClient: (client: Omit<Client, "id" | "activeSince" | "adAccountsCount" | "totalSpend" | "totalLeads" | "blendedCpl" | "roas" | "status">) => Client;
+  updateClient: (
+    clientId: string,
+    patch: Partial<
+      Pick<
+        Client,
+        | "name"
+        | "legalName"
+        | "contactPerson"
+        | "email"
+        | "phone"
+        | "website"
+        | "industry"
+        | "assignedTeam"
+      >
+    >
+  ) => void;
   updateClientNotes: (clientId: string, notes: string) => void;
   toggleClientHidden: (clientId: string) => void;
   deleteClient: (clientId: string) => void;
@@ -438,7 +489,12 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const selectedAgency = state.selectedAgency ?? "AdPilot Workspace";
   const firestoreHydratedUidRef = useRef<string | null>(null);
+  const currentUidRef = useRef<string | null>(user?.uid ?? null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    currentUidRef.current = user?.uid ?? null;
+  }, [user?.uid]);
 
   const persistToFirestore = useCallback(
     (uid: string, nextState: PersistedState) => {
@@ -457,7 +513,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             state: cleanState,
             updatedAt: serverTimestamp(),
           },
-          { merge: true }
+          { mergeFields: ["ownerUid", "selectedAgency", "state", "updatedAt"] }
         ).catch(() => {
           // Firestore offline/permission fallback remains cached in user-scoped localStorage
         });
@@ -472,6 +528,47 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       selectedAgency: agency,
     }));
   };
+
+  const updateWorkspacePreferences = (patch: Partial<WorkspacePreferences>) => {
+    setState((prev) => ({
+      ...prev,
+      workspacePreferences: {
+        currency: prev.workspacePreferences?.currency ?? "INR (₹) — Indian Rupee",
+        timezone: prev.workspacePreferences?.timezone ?? "Asia/Kolkata (IST +05:30)",
+        defaultSafetyMode:
+          prev.workspacePreferences?.defaultSafetyMode ?? "Recommend (Approval Required)",
+        ...patch,
+      },
+    }));
+  };
+
+  const updateNotificationPrefs = (prefs: NotificationPreferenceItem[]) => {
+    setState((prev) => ({
+      ...prev,
+      notificationPrefs: prefs,
+    }));
+  };
+
+  const setSubscriptionPlan = (plan: SubscriptionPlanId) => {
+    setState((prev) => ({
+      ...prev,
+      subscriptionPlan: plan,
+    }));
+  };
+
+  const [clientSelection, setClientSelection] = useState<{ uid: string | null; id: string }>({
+    uid: user?.uid ?? null,
+    id: "all",
+  });
+  const [accountSelection, setAccountSelection] = useState<{ uid: string | null; id: string }>({
+    uid: user?.uid ?? null,
+    id: "all",
+  });
+  const currentScopeUid = user?.uid ?? null;
+  const selectedClientId = clientSelection.uid === currentScopeUid ? clientSelection.id : "all";
+  const selectedAccountId = accountSelection.uid === currentScopeUid ? accountSelection.id : "all";
+  const setSelectedClientId = (id: string) => setClientSelection({ uid: currentScopeUid, id });
+  const setSelectedAccountId = (id: string) => setAccountSelection({ uid: currentScopeUid, id });
 
   useEffect(() => {
     let cancelled = false;
@@ -523,9 +620,18 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             selectedAgency?: string;
           };
           if (data.state) {
+            const initial = getInitialPersistedState();
             const merged: PersistedState = {
-              ...getInitialPersistedState(),
+              ...initial,
               ...data.state,
+              integrationSettings: {
+                ...initial.integrationSettings,
+                ...(data.state.integrationSettings ?? {}),
+              },
+              workspacePreferences: {
+                ...initial.workspacePreferences!,
+                ...(data.state.workspacePreferences ?? {}),
+              },
               selectedAgency: data.state.selectedAgency ?? data.selectedAgency ?? "AdPilot Workspace",
             };
             clientState = merged;
@@ -584,8 +690,6 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const [selectedClientId, setSelectedClientId] = useState("all");
-  const [selectedAccountId, setSelectedAccountId] = useState("all");
   const [dateRangeSelection, setDateRangeSelectionState] = useState<DateRangeSelection>({
     preset: "last_30d",
   });
@@ -660,10 +764,15 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   const resetDemoData = () => {
     const fresh = getInitialPersistedState();
     clientState = fresh;
+    clearMetaSessionToken(user?.uid);
     try {
+      window.localStorage.removeItem(getStorageKey(user?.uid));
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
       // Ignore
+    }
+    if (user && firestoreHydratedUidRef.current === user.uid) {
+      persistToFirestore(user.uid, fresh);
     }
     stateListeners.forEach((l) => l());
     setSelectedClientId("all");
@@ -874,6 +983,71 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     return created;
   };
 
+  const updateClient = (
+    clientId: string,
+    patch: Partial<
+      Pick<
+        Client,
+        | "name"
+        | "legalName"
+        | "contactPerson"
+        | "email"
+        | "phone"
+        | "website"
+        | "industry"
+        | "assignedTeam"
+      >
+    >
+  ) => {
+    const cleanPatch = {
+      ...patch,
+      ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+      ...(patch.legalName !== undefined ? { legalName: patch.legalName.trim() } : {}),
+      ...(patch.contactPerson !== undefined ? { contactPerson: patch.contactPerson.trim() } : {}),
+      ...(patch.email !== undefined ? { email: patch.email.trim() } : {}),
+      ...(patch.phone !== undefined ? { phone: patch.phone.trim() } : {}),
+      ...(patch.website !== undefined ? { website: patch.website.trim() } : {}),
+      ...(patch.industry !== undefined ? { industry: patch.industry.trim() } : {}),
+      ...(patch.assignedTeam !== undefined ? { assignedTeam: patch.assignedTeam.trim() } : {}),
+    };
+    const nextName = cleanPatch.name;
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) =>
+        c.id === clientId
+          ? {
+              ...c,
+              ...cleanPatch,
+              name: nextName || c.name,
+            }
+          : c
+      ),
+      ...(nextName
+        ? {
+            adAccounts: prev.adAccounts.map((a) =>
+              a.clientId === clientId ? { ...a, clientName: nextName } : a
+            ),
+            campaigns: prev.campaigns.map((c) =>
+              c.clientId === clientId ? { ...c, clientName: nextName } : c
+            ),
+            adSets: prev.adSets.map((s) =>
+              s.clientId === clientId ? { ...s, clientName: nextName } : s
+            ),
+            ads: prev.ads.map((ad) =>
+              ad.clientId === clientId ? { ...ad, clientName: nextName } : ad
+            ),
+            mediaAssets: prev.mediaAssets.map((m) =>
+              m.clientId === clientId ? { ...m, clientName: nextName } : m
+            ),
+            leads: prev.leads.map((l) =>
+              l.clientId === clientId ? { ...l, clientName: nextName } : l
+            ),
+          }
+        : {}),
+    }));
+    showToast("Client details updated", "Contact & account details saved.");
+  };
+
   const updateClientNotes = (clientId: string, notes: string) => {
     setState((prev) => ({
       ...prev,
@@ -983,6 +1157,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (sessionToken && existingAccount) {
+      const expectedUid = user?.uid ?? null;
       setActiveSyncCount((c) => c + 1);
       void (async () => {
         try {
@@ -994,10 +1169,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
             sessionToken,
             activeRange
           );
+          if (currentUidRef.current !== expectedUid) return;
           const totalSpend = roundCurrency(
             synced.campaigns.reduce((sum, c) => sum + c.spent, 0)
           );
-          const totalLeads = synced.campaigns.reduce((sum, c) => sum + c.results, 0);
           setState((prev) => {
             const reconciled = reconcileAccountEntities({
               accountId,
@@ -1006,6 +1181,21 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
               prevAdSets: prev.adSets,
               prevAds: prev.ads,
             });
+            const clientCampaigns = reconciled.campaigns.filter(
+              (c) => c.clientId === existingAccount.clientId
+            );
+            const clientSpend = roundCurrency(
+              clientCampaigns.reduce((sum, c) => sum + c.spent, 0)
+            );
+            const clientLeads = clientCampaigns.reduce((sum, c) => sum + c.results, 0);
+            const clientWeightedRoas =
+              clientSpend > 0
+                ? Math.round(
+                    (clientCampaigns.reduce((sum, c) => sum + c.roas * c.spent, 0) /
+                      clientSpend) *
+                      10
+                  ) / 10
+                : 0;
             return {
               ...prev,
               adAccounts: prev.adAccounts.map((acc) =>
@@ -1049,12 +1239,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                 c.id === existingAccount.clientId
                   ? {
                       ...c,
-                      totalSpend: totalSpend > 0 ? totalSpend : c.totalSpend,
-                      totalLeads: totalLeads > 0 ? totalLeads : c.totalLeads,
-                      blendedCpl:
-                        totalLeads > 0 && totalSpend > 0
-                          ? calculateCpl(totalSpend, totalLeads)
-                          : c.blendedCpl,
+                      totalSpend: clientSpend,
+                      totalLeads: clientLeads,
+                      blendedCpl: calculateCpl(clientSpend, clientLeads),
+                      roas: clientWeightedRoas || c.roas,
                     }
                   : c
               ),
@@ -1184,7 +1372,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       if (!token) return;
 
       const realAccounts = state.adAccounts.filter(
-        (acc) => !acc.hidden && !INITIAL_AD_ACCOUNTS.some((init) => init.id === acc.id)
+        (acc) =>
+          !acc.hidden &&
+          !INITIAL_AD_ACCOUNTS.some((init) => init.id === acc.id) &&
+          acc.permissionStatus !== "Auth Expired"
       );
       if (realAccounts.length === 0) return;
 
@@ -1463,8 +1654,8 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   }) => {
     const cleanedToken = accessToken.trim();
     if (!cleanedToken) return;
-    saveMetaSessionToken(cleanedToken, user?.uid);
-    saveMetaSessionPages(pages, user?.uid);
+    saveMetaSessionToken(cleanedToken, user?.uid, rememberToken);
+    saveMetaSessionPages(pages, user?.uid, rememberToken);
 
     if (rememberToken) {
       setState((prev) => ({
@@ -1516,9 +1707,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     tokenInfo,
     rememberToken = true,
   }) => {
+    const expectedUid = user?.uid ?? null;
     if (accessToken) {
-      saveMetaSessionToken(accessToken, user?.uid);
-      saveMetaSessionPages(pages, user?.uid);
+      saveMetaSessionToken(accessToken, user?.uid, rememberToken);
+      saveMetaSessionPages(pages, user?.uid, rememberToken);
     }
 
     const matchedClient = state.clients.find((c) => c.id === clientId) ?? state.clients[0];
@@ -1550,13 +1742,13 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         // Still connect the ad account even if Graph sub-collections are empty/restricted
       }
     }
+    if (currentUidRef.current !== expectedUid) return;
 
     const totalSpend = roundCurrency(
       synced.campaigns.length > 0
         ? synced.campaigns.reduce((sum, c) => sum + c.spent, 0)
         : account.spend30d
     );
-    const totalResults = synced.campaigns.reduce((sum, c) => sum + c.results, 0);
 
     const newAccount: MetaAdAccount = {
       id: account.id,
@@ -1623,20 +1815,24 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                 metaTokenType: tokenInfo?.type ?? prev.integrationSettings.metaTokenType ?? "unknown",
               }
             : prev.integrationSettings,
-        clients: prev.clients.map((c) =>
-          c.id === resolvedClientId
-            ? {
-                ...c,
-                adAccountsCount: exists ? c.adAccountsCount : c.adAccountsCount + 1,
-                totalSpend: totalSpend > 0 ? totalSpend : c.totalSpend,
-                totalLeads: totalResults > 0 ? totalResults : c.totalLeads,
-                blendedCpl:
-                  totalResults > 0 && totalSpend > 0
-                    ? calculateCpl(totalSpend, totalResults)
-                    : c.blendedCpl,
-              }
-            : c
-        ),
+        clients: prev.clients.map((c) => {
+          if (c.id !== resolvedClientId) return c;
+          const clientCampaigns = reconciled.campaigns.filter((cmp) => cmp.clientId === resolvedClientId);
+          const clientSpend = roundCurrency(
+            clientCampaigns.reduce((sum, cmp) => sum + cmp.spent, 0)
+          );
+          const clientLeads = clientCampaigns.reduce((sum, cmp) => sum + cmp.results, 0);
+          return {
+            ...c,
+            adAccountsCount: exists ? c.adAccountsCount : c.adAccountsCount + 1,
+            totalSpend: clientCampaigns.length > 0 ? clientSpend : totalSpend > 0 ? totalSpend : c.totalSpend,
+            totalLeads: clientCampaigns.length > 0 ? clientLeads : c.totalLeads,
+            blendedCpl:
+              clientCampaigns.length > 0
+                ? calculateCpl(clientSpend, clientLeads)
+                : c.blendedCpl,
+          };
+        }),
         securityLogs: [
           {
             id: `sec-${Date.now()}`,
@@ -1701,11 +1897,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     if (token && /^\d+$/.test(id)) {
       void updateMetaObjectOnGraph(
         id,
-        { status: patch.status, dailyBudgetMajor: patch.dailyBudget },
+        { name: patch.name, status: patch.status, dailyBudgetMajor: patch.dailyBudget },
         token
       ).catch((err) => {
+        if (existing) {
+          setState((prev) => ({
+            ...prev,
+            campaigns: prev.campaigns.map((c) => (c.id === id ? existing : c)),
+          }));
+        }
         showToast(
-          "Meta Ads update warning",
+          "Meta Ads update failed",
           err instanceof Error ? err.message : "Could not sync update to Meta Ads Manager.",
           "warning"
         );
@@ -1731,10 +1933,16 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const toggleCampaignStatus = (id: string) => {
     const existing = state.campaigns.find((c) => c.id === id);
-    const nextStatus: Campaign["status"] = existing?.status === "Active" ? "Paused" : "Active";
+    if (!existing) return;
+    const prevStatus = existing.status;
+    const nextStatus: Campaign["status"] = prevStatus === "Active" ? "Paused" : "Active";
     const token = getActiveMetaToken();
     if (token && /^\d+$/.test(id)) {
       void updateMetaObjectOnGraph(id, { status: nextStatus }, token).catch((err) => {
+        setState((prev) => ({
+          ...prev,
+          campaigns: prev.campaigns.map((c) => (c.id === id ? { ...c, status: prevStatus } : c)),
+        }));
         showToast(
           "Meta Ads status sync failed",
           err instanceof Error ? err.message : "Could not update status on Meta.",
@@ -1750,7 +1958,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
           actor: "Workspace User",
-          event: `Set campaign ${existing?.name ?? id} (${id}) status to ${nextStatus}`,
+          event: `Set campaign ${existing.name} (${id}) status to ${nextStatus}`,
           ipAddress: "—",
           severity: "Info",
         },
@@ -1833,11 +2041,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     if (token && /^\d+$/.test(id)) {
       void updateMetaObjectOnGraph(
         id,
-        { status: patch.status, dailyBudgetMajor: patch.dailyBudget },
+        { name: patch.name, status: patch.status, dailyBudgetMajor: patch.dailyBudget },
         token
       ).catch((err) => {
+        if (existing) {
+          setState((prev) => ({
+            ...prev,
+            adSets: prev.adSets.map((s) => (s.id === id ? existing : s)),
+          }));
+        }
         showToast(
-          "Meta Ad Set update warning",
+          "Meta Ad Set update failed",
           err instanceof Error ? err.message : "Could not sync ad set changes to Meta.",
           "warning"
         );
@@ -1863,10 +2077,16 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const toggleAdSetStatus = (id: string) => {
     const existing = state.adSets.find((s) => s.id === id);
-    const nextStatus: AdSet["status"] = existing?.status === "Active" ? "Paused" : "Active";
+    if (!existing) return;
+    const prevStatus = existing.status;
+    const nextStatus: AdSet["status"] = prevStatus === "Active" ? "Paused" : "Active";
     const token = getActiveMetaToken();
     if (token && /^\d+$/.test(id)) {
       void updateMetaObjectOnGraph(id, { status: nextStatus }, token).catch((err) => {
+        setState((prev) => ({
+          ...prev,
+          adSets: prev.adSets.map((s) => (s.id === id ? { ...s, status: prevStatus } : s)),
+        }));
         showToast(
           "Meta Ad Set status sync failed",
           err instanceof Error ? err.message : "Could not update ad set status on Meta.",
@@ -1882,14 +2102,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
           actor: "Workspace User",
-          event: `Set ad set ${existing?.name ?? id} status to ${nextStatus}`,
+          event: `Set ad set ${existing.name} status to ${nextStatus}`,
           ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
       ],
     }));
-    showToast(`Ad Set ${nextStatus}`, `${existing?.name ?? id} is now ${nextStatus}.`);
+    showToast(`Ad Set ${nextStatus}`, `${existing.name} is now ${nextStatus}.`);
   };
 
   const addAd: AdPilotContextValue["addAd"] = (input) => {
@@ -1924,6 +2144,26 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const updateAd = (id: string, patch: Partial<AdCreative>) => {
     const existing = state.ads.find((a) => a.id === id);
+    const token = getActiveMetaToken();
+    if (token && /^\d+$/.test(id) && (patch.name || patch.status)) {
+      void updateMetaObjectOnGraph(
+        id,
+        { name: patch.name, status: patch.status },
+        token
+      ).catch((err) => {
+        if (existing) {
+          setState((prev) => ({
+            ...prev,
+            ads: prev.ads.map((a) => (a.id === id ? existing : a)),
+          }));
+        }
+        showToast(
+          "Meta Ad update failed",
+          err instanceof Error ? err.message : "Could not sync ad changes to Meta.",
+          "warning"
+        );
+      });
+    }
     setState((prev) => ({
       ...prev,
       ads: prev.ads.map((a) => (a.id === id ? { ...a, ...patch } : a)),
@@ -1944,7 +2184,23 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
   const toggleAdStatus = (id: string) => {
     const existing = state.ads.find((a) => a.id === id);
-    const nextStatus: AdCreative["status"] = existing?.status === "Active" ? "Paused" : "Active";
+    if (!existing) return;
+    const prevStatus = existing.status;
+    const nextStatus: AdCreative["status"] = prevStatus === "Active" ? "Paused" : "Active";
+    const token = getActiveMetaToken();
+    if (token && /^\d+$/.test(id)) {
+      void updateMetaObjectOnGraph(id, { status: nextStatus }, token).catch((err) => {
+        setState((prev) => ({
+          ...prev,
+          ads: prev.ads.map((a) => (a.id === id ? { ...a, status: prevStatus } : a)),
+        }));
+        showToast(
+          "Meta Ad status sync failed",
+          err instanceof Error ? err.message : "Could not update ad status on Meta.",
+          "warning"
+        );
+      });
+    }
     setState((prev) => ({
       ...prev,
       ads: prev.ads.map((a) => (a.id === id ? { ...a, status: nextStatus } : a)),
@@ -1953,14 +2209,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
           actor: "Workspace User",
-          event: `Set advertisement ${existing?.name ?? id} status to ${nextStatus}`,
+          event: `Set advertisement ${existing.name} status to ${nextStatus}`,
           ipAddress: "—",
           severity: "Info",
         },
         ...prev.securityLogs,
       ],
     }));
-    showToast(`Advertisement ${nextStatus}`, `${existing?.name ?? id} is now ${nextStatus}.`);
+    showToast(`Advertisement ${nextStatus}`, `${existing.name} is now ${nextStatus}.`);
   };
 
   const addMediaAsset: AdPilotContextValue["addMediaAsset"] = (input) => {
@@ -2015,6 +2271,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     suggestedDailyBudget?: number
   ): { appliedMeta: boolean; patch?: Partial<Campaign> } => {
     if (!campaignId || !actionType) return { appliedMeta: false };
+    const prevCampaign = state.campaigns.find((c) => c.id === campaignId);
     const patch: Partial<Campaign> = {};
     if (actionType === "pause_campaign") patch.status = "Paused";
     if (actionType === "resume_campaign") patch.status = "Active";
@@ -2031,8 +2288,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         { status: patch.status, dailyBudgetMajor: patch.dailyBudget },
         token
       ).catch((err) => {
+        if (prevCampaign) {
+          setState((prev) => ({
+            ...prev,
+            campaigns: prev.campaigns.map((c) => (c.id === campaignId ? prevCampaign : c)),
+          }));
+        }
         showToast(
-          "Meta Ads update warning",
+          "Meta Ads update failed",
           err instanceof Error ? err.message : "Could not sync AI change to Meta Ads Manager.",
           "warning"
         );
@@ -2231,6 +2494,27 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   const approvePendingAction = (id: string) => {
     const item = state.pendingApprovals.find((a) => a.id === id);
     if (!item || item.status !== "Pending") return;
+
+    let actionType: "update_budget" | "pause_campaign" | "resume_campaign" | undefined;
+    let suggestedDailyBudget: number | undefined;
+    const actionLower = item.proposedAction.toLowerCase();
+    if (actionLower.includes("pause")) {
+      actionType = "pause_campaign";
+    } else if (actionLower.includes("resume") || actionLower.includes("activate")) {
+      actionType = "resume_campaign";
+    } else {
+      const budgetMatch = item.proposedAction.match(/₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)/);
+      if (budgetMatch?.[1]) {
+        const parsed = Number(budgetMatch[1].replace(/,/g, ""));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          actionType = "update_budget";
+          suggestedDailyBudget = parsed;
+        }
+      }
+    }
+
+    const { patch } = executeCampaignAiAction(item.campaignId, actionType, suggestedDailyBudget);
+
     setState((prev) => {
       const hasAwaitingRow = prev.executionLogs.some(
         (l) =>
@@ -2272,9 +2556,15 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         pendingApprovals: prev.pendingApprovals.map((a) =>
           a.id === id ? { ...a, status: "Approved" } : a
         ),
-        campaigns: prev.campaigns.map((c) =>
-          item.id === "app-1" && c.id === "cmp_90188" ? { ...c, dailyBudget: 3825 } : c
-        ),
+        campaigns: prev.campaigns.map((c) => {
+          if (patch && item.campaignId && c.id === item.campaignId) {
+            return { ...c, ...patch };
+          }
+          if (item.id === "app-1" && c.id === "cmp_90188") {
+            return { ...c, dailyBudget: 3825 };
+          }
+          return c;
+        }),
         automationRules: prev.automationRules.map((r) =>
           r.id === item.ruleId ? { ...r, executions: r.executions + 1 } : r
         ),
@@ -3165,6 +3455,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         ...state,
         selectedAgency,
         setSelectedAgency,
+        updateWorkspacePreferences,
+        updateNotificationPrefs,
+        setSubscriptionPlan,
         selectedClientId,
         setSelectedClientId,
         selectedAccountId,
@@ -3199,6 +3492,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         unreadNotificationsCount,
         pendingApprovalsCount,
         addClient,
+        updateClient,
         updateClientNotes,
         toggleClientHidden,
         deleteClient,

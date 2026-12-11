@@ -18,15 +18,25 @@ export default function AdAnalyticsPage() {
   const activeAdsCount = filteredAds.filter((a) => a.status === "Active").length;
   const topCtr =
     rows.length > 0 ? `${Math.max(...rows.map((a) => a.ctr)).toFixed(2)}%` : "0.00%";
+  const positiveCpls = rows
+    .map((ad) => calculateCpl(ad.spent, ad.leads))
+    .filter((v) => v > 0);
+  const bestAdCpl = positiveCpls.length > 0 ? formatExactINR(Math.min(...positiveCpls)) : "—";
+  const thumbstopRows = rows.filter((a) => a.thumbstopRate > 0);
+  const avgThumbstop =
+    thumbstopRows.length > 0
+      ? `${(thumbstopRows.reduce((s, a) => s + a.thumbstopRate, 0) / thumbstopRows.length).toFixed(1)}%`
+      : "—";
+  const totalImpressions = rows.reduce((s, a) => s + a.impressions, 0);
+  const totalClicks = rows.reduce((s, a) => s + a.clicks, 0);
+  const blendedCtrRatio = totalImpressions > 0 ? totalClicks / totalImpressions : 0;
 
   const handleExport = () => {
     downloadCSV(
       "adpilote-ad-analytics.csv",
       ["Ad Name", "Format", "Impressions", "Link Clicks", "CTR", "Spend", "Results", "CPR"],
       rows.map((ad) => {
-        const resultsCount = ad.id === "ad-2" ? 184 : ad.leads;
-        const resultsText = ad.id === "ad-2" ? "184 Sales" : `${ad.leads} Leads`;
-        const cpr = calculateCpl(ad.spent, resultsCount);
+        const cpr = calculateCpl(ad.spent, ad.leads);
         return [
           ad.name,
           ad.format,
@@ -34,7 +44,7 @@ export default function AdAnalyticsPage() {
           ad.clicks,
           `${ad.ctr.toFixed(2)}%`,
           ad.spent,
-          resultsText,
+          `${ad.leads} Leads`,
           cpr,
         ];
       })
@@ -66,13 +76,13 @@ export default function AdAnalyticsPage() {
           icon={<MousePointerClick className="h-4 w-4" />}
         />
         <KpiCard
-          label="Avg. Video Watch"
-          value="0%"
+          label="Avg. Thumbstop"
+          value={avgThumbstop}
           icon={<PlayCircle className="h-4 w-4" />}
         />
         <KpiCard
           label="Best Ad CPL"
-          value="—"
+          value={bestAdCpl}
           icon={<Coins className="h-4 w-4" />}
         />
       </div>
@@ -80,9 +90,9 @@ export default function AdAnalyticsPage() {
       <AnalyticsTrendCard
         title="Ad Analytics Trend"
         primary={{
-          label: "Link Clicks",
+          label: "Est. Link Clicks",
           color: "#0f4c81",
-          getValue: (d) => Math.round(d.impressions * 0.031),
+          getValue: (d) => Math.round(d.impressions * blendedCtrRatio),
           formatValue: (v) => formatIndianNumber(v),
         }}
         secondary={{
@@ -119,9 +129,8 @@ export default function AdAnalyticsPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {rows.map((ad) => {
-                const resultsCount = ad.id === "ad-2" ? 184 : ad.leads;
-                const resultsLabel = ad.id === "ad-2" ? "184 Sales" : `${ad.leads} Leads`;
-                const cpr = ad.id === "ad-2" ? 424 : calculateCpl(ad.spent, resultsCount);
+                const resultsLabel = `${ad.leads} Leads`;
+                const cpr = calculateCpl(ad.spent, ad.leads);
 
                 return (
                   <tr key={ad.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
