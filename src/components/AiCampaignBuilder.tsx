@@ -1341,7 +1341,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                       onChange={(e) => {
                         const nextMode = e.target.value as "recommended" | "immediate";
                         setScheduleLaunchMode(nextMode);
-                        setLaunchStatus(nextMode === "recommended" ? "ACTIVE" : "PAUSED");
+                        setLaunchStatus("ACTIVE");
                       }}
                       className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
@@ -1361,8 +1361,8 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                         </>
                       ) : (
                         <>
-                          <option value="PAUSED">Create Paused (Review First — Recommended)</option>
                           <option value="ACTIVE">Publish &amp; Activate Immediately</option>
+                          <option value="PAUSED">Create Paused (Review First)</option>
                         </>
                       )}
                     </select>
