@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { BarChart3, Pause, Pencil, Play, TrendingDown, Users, Wallet } from "lucide-react";
+import { BarChart3, Pause, Pencil, Play, Sparkles, TrendingDown, Users, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -84,6 +84,15 @@ export default function CampaignDetailsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {campaign.status === "Draft" || Boolean(campaign.aiDraft) ? (
+            <Link
+              href={`/campaigns/new?mode=ai&draftId=${campaign.id}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 text-xs font-semibold text-[#1456db] transition hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Edit in AI Builder</span>
+            </Link>
+          ) : null}
           <Link
             href={`/campaigns/edit?id=${campaign.id}`}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"

@@ -486,6 +486,7 @@ interface AdPilotContextValue extends PersistedState {
   updateCampaign: (id: string, patch: Partial<Campaign>) => void;
   toggleCampaignStatus: (id: string) => void;
   duplicateCampaign: (id: string) => Campaign | null;
+  deleteCampaign: (id: string) => void;
   addAdSet: (adSet: Omit<AdSet, "id" | "spent" | "reach" | "impressions" | "clicks" | "results" | "resultsLabel" | "cpl" | "ctr">) => AdSet;
   updateAdSet: (id: string, patch: Partial<AdSet>) => void;
   toggleAdSetStatus: (id: string) => void;
@@ -2125,6 +2126,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     return copy;
   };
 
+  const deleteCampaign = (id: string) => {
+    const target = state.campaigns.find((c) => c.id === id);
+    if (!target) return;
+    setState((prev) => ({
+      ...prev,
+      campaigns: prev.campaigns.filter((c) => c.id !== id),
+      adSets: prev.adSets.filter((s) => s.campaignId !== id),
+      ads: prev.ads.filter((ad) => ad.campaignId !== id),
+    }));
+  };
+
   const addAdSet: AdPilotContextValue["addAdSet"] = (input) => {
     const created: AdSet = {
       ...input,
@@ -3633,6 +3645,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         updateCampaign,
         toggleCampaignStatus,
         duplicateCampaign,
+        deleteCampaign,
         addAdSet,
         updateAdSet,
         toggleAdSetStatus,

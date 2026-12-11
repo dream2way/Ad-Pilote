@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Calendar,
@@ -29,12 +28,20 @@ import {
   type DiscoveredMetaLeadForm,
 } from "@/lib/meta/client";
 import type {
+  AdCreative,
+  AdSet,
   AiCampaignBlueprint,
   AiCampaignBrief,
+  Campaign,
+  CampaignAiDraft,
   CampaignObjective,
+  Client,
+  MediaAsset,
+  MetaAdAccount,
 } from "@/lib/types";
 
 interface AiCampaignBuilderProps {
+  draftId?: string;
   onApplyToWizard: (payload: {
     blueprint: AiCampaignBlueprint;
     clientId: string;
@@ -100,18 +107,245 @@ function normalizeBlueprintCta(
   };
 }
 
-export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
-  const router = useRouter();
+function resolveInitialDraftState(params: {
+  draftCampaign?: Campaign;
+  childAdSet?: AdSet;
+  childAd?: AdCreative;
+  draftClient?: Client;
+  healthyAccounts: MetaAdAccount[];
+  adAccounts: MetaAdAccount[];
+  mediaAssets: MediaAsset[];
+  defaultPageId: string;
+}): {
+  draftId: string | null;
+  clientAccountKey: string;
+  objective: CampaignObjective;
+  budgetType: "Daily Budget" | "Lifetime Budget";
+  budgetInput: string;
+  targetCplInput: string;
+  businessOffer: string;
+  locations: string;
+  ageRange: string;
+  gender: "All Genders" | "Men" | "Women";
+  leadFormType: AiCampaignBrief["leadFormType"];
+  callPhoneNumber: string;
+  qualifierQuestion: string;
+  salesTeamHours: string;
+  scheduleLaunchMode: "recommended" | "immediate";
+  customStartIso: string;
+  specialAdCategory: "None" | "Housing" | "Employment" | "Credit";
+  libraryAssetId: string;
+  blueprint: AiCampaignBlueprint | null;
+  destinationUrl: string;
+  pageId: string;
+  launchStatus: "PAUSED" | "ACTIVE";
+} {
+  const {
+    draftCampaign,
+    childAdSet,
+    childAd,
+    draftClient,
+    healthyAccounts,
+    adAccounts,
+    mediaAssets,
+    defaultPageId,
+  } = params;
+  const firstAccount = healthyAccounts[0] ?? adAccounts[0];
+  const fallbackKey = firstAccount
+    ? `${firstAccount.clientId}|${firstAccount.id}`
+    : "default|unassigned";
+
+  if (!draftCampaign) {
+    return {
+      draftId: null,
+      clientAccountKey: fallbackKey,
+      objective: "Leads",
+      budgetType: "Daily Budget",
+      budgetInput: "5000",
+      targetCplInput: "",
+      businessOffer: "",
+      locations: "India",
+      ageRange: "25 – 54",
+      gender: "All Genders",
+      leadFormType: "Direct Phone Call (Call Now)",
+      callPhoneNumber: "",
+      qualifierQuestion: "",
+      salesTeamHours: "9:00 AM – 9:00 PM IST",
+      scheduleLaunchMode: "recommended",
+      customStartIso: "",
+      specialAdCategory: "None",
+      libraryAssetId: mediaAssets[0]?.id ?? "",
+      blueprint: null,
+      destinationUrl: "",
+      pageId: defaultPageId,
+      launchStatus: "ACTIVE",
+    };
+  }
+
+  const saved = draftCampaign.aiDraft;
+  if (saved) {
+    const { brief, blueprint } = saved;
+    const validAccountKey =
+      brief.adAccountId && brief.adAccountId !== "unassigned"
+        ? `${brief.clientId}|${brief.adAccountId}`
+        : fallbackKey;
+    return {
+      draftId: draftCampaign.id,
+      clientAccountKey: validAccountKey,
+      objective: brief.objective,
+      budgetType: brief.budgetType,
+      budgetInput: String(brief.budgetAmount || draftCampaign.dailyBudget || 5000),
+      targetCplInput: brief.targetCpl ? String(brief.targetCpl) : "",
+      businessOffer: brief.businessOffer,
+      locations: brief.locations,
+      ageRange: brief.ageRange,
+      gender: brief.gender,
+      leadFormType: brief.leadFormType,
+      callPhoneNumber: brief.callPhoneNumber ?? draftClient?.phone ?? "",
+      qualifierQuestion: brief.qualifierQuestion ?? "",
+      salesTeamHours: brief.salesTeamHours ?? "9:00 AM – 9:00 PM IST",
+      scheduleLaunchMode: saved.scheduleLaunchMode ?? "recommended",
+      customStartIso: saved.customStartIso ?? "",
+      specialAdCategory: brief.specialAdCategory,
+      libraryAssetId: saved.libraryAssetId || brief.media.assetId || mediaAssets[0]?.id || "",
+      blueprint,
+      destinationUrl: saved.destinationUrl ?? draftClient?.website ?? "",
+      pageId: saved.pageId || defaultPageId,
+      launchStatus: saved.launchStatus ?? "ACTIVE",
+    };
+  }
+
+  // Fallback reconstruction for Drafts saved before aiDraft persistence
+  const isCall =
+    draftCampaign.objective === "Leads" &&
+    (childAd?.cta === "Call Now" ||
+      childAd?.cta === "CALL_NOW" ||
+      childAdSet?.optimizationGoal === "QUALITY_CALL" ||
+      childAdSet?.optimizationGoal === "Quality Calls" ||
+      draftCampaign.name.toLowerCase().includes("call"));
+  const leadFormType: AiCampaignBrief["leadFormType"] = isCall
+    ? "Direct Phone Call (Call Now)"
+    : draftCampaign.objective === "Leads"
+      ? "Qualified Low-CPL (Anti-Spam)"
+      : "Website Conversion";
+  const ctaNormalized = (
+    isCall
+      ? "Call Now"
+      : (["Get Quote", "Learn More", "Sign Up", "Shop Now", "Book Now", "Contact Us", "Call Now"].includes(
+            childAd?.cta ?? ""
+          )
+            ? childAd?.cta
+            : "Get Quote")
+  ) as AiCampaignBlueprint["adCreative"]["cta"];
+  const genderNorm: "All Genders" | "Men" | "Women" =
+    childAdSet?.gender === "Men" || childAdSet?.gender === "Women"
+      ? childAdSet.gender
+      : "All Genders";
+  const specialCat = (
+    ["None", "Housing", "Employment", "Credit"].includes(draftCampaign.specialAdCategory)
+      ? draftCampaign.specialAdCategory
+      : "None"
+  ) as "None" | "Housing" | "Employment" | "Credit";
+  const matchedAsset = mediaAssets.find(
+    (m) =>
+      m.campaignName === draftCampaign.name ||
+      (childAd && m.usedInAdName === childAd.name)
+  );
+  const accountKey =
+    draftCampaign.adAccountId && draftCampaign.adAccountId !== "unassigned"
+      ? `${draftCampaign.clientId}|${draftCampaign.adAccountId}`
+      : fallbackKey;
+  const phoneVal =
+    childAd?.destinationUrl?.startsWith("tel:")
+      ? childAd.destinationUrl.slice(4)
+      : draftClient?.phone ?? "";
+
+  const reconstructedBlueprint: AiCampaignBlueprint = {
+    strategySummary: `Loaded saved draft **${draftCampaign.name}** (${draftCampaign.id}) back into the AI Campaign Builder so you can tweak copy, phone, media, or launch live to Meta.`,
+    whyThisLowersCpl: [
+      isCall
+        ? "Uses Direct Phone Call (QUALITY_CALL) on Facebook Mobile placements."
+        : "Uses pre-qualified Meta targeting with Audience Network excluded.",
+      `Configured at ${draftCampaign.dailyBudget} ${draftCampaign.budgetType.toLowerCase()}.`,
+    ],
+    estimatedCplRange: "Saved Draft",
+    estimatedDailyLeads: isCall ? "Direct Calls" : "Qualified Leads",
+    campaign: {
+      name: draftCampaign.name,
+      objective: draftCampaign.objective,
+      buyingType: draftCampaign.buyingType,
+      specialAdCategory: specialCat,
+      budgetType: draftCampaign.budgetType,
+      dailyBudget: draftCampaign.dailyBudget,
+      cboEnabled: draftCampaign.cboEnabled,
+      bidStrategy: draftCampaign.bidStrategy,
+    },
+    adSet: {
+      name: childAdSet?.name ?? `${draftCampaign.name} Ad Set`,
+      locations: childAdSet?.locations ?? "India",
+      ageRange: childAdSet?.ageRange ?? "25 – 54",
+      gender: genderNorm,
+      placements: childAdSet?.placement ?? "Facebook Mobile Feed & Stories (Call Ads)",
+      optimizationGoal: childAdSet?.optimizationGoal ?? (isCall ? "Quality Calls" : "Leads"),
+      schedule: childAdSet?.schedule ?? "7-day run",
+    },
+    adCreative: {
+      adName: childAd?.name ?? `${draftCampaign.name}-Ad-V1`,
+      format: childAd?.format ?? "Reel Video",
+      primaryText: childAd?.primaryText || childAd?.headline || draftCampaign.name,
+      headline: childAd?.headline || draftCampaign.name,
+      cta: ctaNormalized,
+      hookAnalysis: "Loaded from saved AdPilot draft.",
+      creativeTweaks: ["Verify media creative, phone/destination, and launch settings before publishing live."],
+      leadFormAdvice: isCall
+        ? `Direct Call ads will dial ${phoneVal || "your configured business phone"}.`
+        : "Select a Meta Instant Lead Form or Website URL before publishing.",
+    },
+    source: "Saved AdPilot Draft",
+  };
+
+  return {
+    draftId: draftCampaign.id,
+    clientAccountKey: accountKey,
+    objective: draftCampaign.objective,
+    budgetType: draftCampaign.budgetType,
+    budgetInput: String(draftCampaign.dailyBudget || 5000),
+    targetCplInput: "",
+    businessOffer: childAd?.headline || draftCampaign.name,
+    locations: childAdSet?.locations ?? "India",
+    ageRange: childAdSet?.ageRange ?? "25 – 54",
+    gender: genderNorm,
+    leadFormType,
+    callPhoneNumber: phoneVal,
+    qualifierQuestion: "",
+    salesTeamHours: "9:00 AM – 9:00 PM IST",
+    scheduleLaunchMode: "recommended",
+    customStartIso: "",
+    specialAdCategory: specialCat,
+    libraryAssetId: matchedAsset?.id ?? mediaAssets[0]?.id ?? "",
+    blueprint: reconstructedBlueprint,
+    destinationUrl: childAd?.destinationUrl ?? draftClient?.website ?? "",
+    pageId: defaultPageId,
+    launchStatus: "ACTIVE",
+  };
+}
+
+export function AiCampaignBuilder({ draftId, onApplyToWizard }: AiCampaignBuilderProps) {
   const {
     adAccounts,
     clients,
     campaigns,
+    adSets,
     ads,
     mediaAssets,
     dailyTrendPoints,
     addCampaign,
+    updateCampaign,
+    deleteCampaign,
     addAdSet,
+    updateAdSet,
     addAd,
+    updateAd,
     addMediaAsset,
     syncAdAccount,
     generateAiCampaignBlueprint,
@@ -124,44 +358,62 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
     [adAccounts]
   );
 
-  const [clientAccountKey, setClientAccountKey] = useState(() => {
-    const first = healthyAccounts[0] ?? adAccounts[0];
-    return first ? `${first.clientId}|${first.id}` : "default|unassigned";
+  const metaCreds = getActiveMetaCredentials();
+  const initialDraft = resolveInitialDraftState({
+    draftCampaign: draftId ? campaigns.find((c) => c.id === draftId) : undefined,
+    childAdSet: draftId ? adSets.find((s) => s.campaignId === draftId) : undefined,
+    childAd: draftId ? ads.find((ad) => ad.campaignId === draftId) : undefined,
+    draftClient: draftId
+      ? clients.find(
+          (c) => c.id === campaigns.find((cmp) => cmp.id === draftId)?.clientId
+        )
+      : undefined,
+    healthyAccounts,
+    adAccounts,
+    mediaAssets,
+    defaultPageId: metaCreds.pages[0]?.id ?? "",
   });
 
-  const [objective, setObjective] = useState<CampaignObjective>("Leads");
-  const [budgetType, setBudgetType] = useState<"Daily Budget" | "Lifetime Budget">("Daily Budget");
-  const [budgetInput, setBudgetInput] = useState("5000");
-  const [targetCplInput, setTargetCplInput] = useState("");
-  const [businessOffer, setBusinessOffer] = useState("");
-  const [locations, setLocations] = useState("India");
-  const [ageRange, setAgeRange] = useState("25 – 54");
-  const [gender, setGender] = useState<"All Genders" | "Men" | "Women">("All Genders");
+  const [savedDraftId, setSavedDraftId] = useState<string | null>(initialDraft.draftId);
+  const [clientAccountKey, setClientAccountKey] = useState(initialDraft.clientAccountKey);
+
+  const [objective, setObjective] = useState<CampaignObjective>(initialDraft.objective);
+  const [budgetType, setBudgetType] = useState<"Daily Budget" | "Lifetime Budget">(
+    initialDraft.budgetType
+  );
+  const [budgetInput, setBudgetInput] = useState(initialDraft.budgetInput);
+  const [targetCplInput, setTargetCplInput] = useState(initialDraft.targetCplInput);
+  const [businessOffer, setBusinessOffer] = useState(initialDraft.businessOffer);
+  const [locations, setLocations] = useState(initialDraft.locations);
+  const [ageRange, setAgeRange] = useState(initialDraft.ageRange);
+  const [gender, setGender] = useState<"All Genders" | "Men" | "Women">(initialDraft.gender);
   const [leadFormType, setLeadFormType] = useState<
     | "Qualified Low-CPL (Anti-Spam)"
     | "Higher Intent"
     | "More Volume"
     | "Direct Phone Call (Call Now)"
     | "Website Conversion"
-  >("Direct Phone Call (Call Now)");
-  const [callPhoneNumber, setCallPhoneNumber] = useState("");
-  const [callPhoneTouched, setCallPhoneTouched] = useState(false);
-  const [qualifierQuestion, setQualifierQuestion] = useState("");
-  const [salesTeamHours, setSalesTeamHours] = useState("9:00 AM – 9:00 PM IST");
-  const [scheduleLaunchMode, setScheduleLaunchMode] = useState<"recommended" | "immediate">(
-    "recommended"
+  >(initialDraft.leadFormType);
+  const [callPhoneNumber, setCallPhoneNumber] = useState(initialDraft.callPhoneNumber);
+  const [callPhoneTouched, setCallPhoneTouched] = useState(
+    Boolean(initialDraft.draftId && initialDraft.callPhoneNumber)
   );
-  const [customStartIso, setCustomStartIso] = useState("");
+  const [qualifierQuestion, setQualifierQuestion] = useState(initialDraft.qualifierQuestion);
+  const [salesTeamHours, setSalesTeamHours] = useState(initialDraft.salesTeamHours);
+  const [scheduleLaunchMode, setScheduleLaunchMode] = useState<"recommended" | "immediate">(
+    initialDraft.scheduleLaunchMode
+  );
+  const [customStartIso, setCustomStartIso] = useState(initialDraft.customStartIso);
   const [specialAdCategory, setSpecialAdCategory] = useState<
     "None" | "Housing" | "Employment" | "Credit"
-  >("None");
+  >(initialDraft.specialAdCategory);
 
   // Current media state (Library or File Upload)
   const [mediaMode, setMediaMode] = useState<"upload" | "library">(
     mediaAssets.length > 0 ? "library" : "upload"
   );
   const [selectedLibraryAssetId, setSelectedLibraryAssetId] = useState(
-    mediaAssets[0]?.id ?? ""
+    initialDraft.libraryAssetId
   );
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [inspectedMedia, setInspectedMedia] = useState<InspectedMediaFile | null>(null);
@@ -170,14 +422,15 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
 
   // Generation & Publish state
   const [generating, setGenerating] = useState(false);
-  const [blueprint, setBlueprint] = useState<AiCampaignBlueprint | null>(null);
+  const [blueprint, setBlueprint] = useState<AiCampaignBlueprint | null>(initialDraft.blueprint);
   const [publishingMeta, setPublishingMeta] = useState(false);
-  const [launchStatus, setLaunchStatus] = useState<"PAUSED" | "ACTIVE">("ACTIVE");
-  const [destinationUrl, setDestinationUrl] = useState("");
+  const [launchStatus, setLaunchStatus] = useState<"PAUSED" | "ACTIVE">(
+    initialDraft.launchStatus
+  );
+  const [destinationUrl, setDestinationUrl] = useState(initialDraft.destinationUrl);
 
   // Meta Pages & Lead Forms
-  const metaCreds = getActiveMetaCredentials();
-  const [selectedPageId, setSelectedPageId] = useState(metaCreds.pages[0]?.id ?? "");
+  const [selectedPageId, setSelectedPageId] = useState(initialDraft.pageId);
   const [leadForms, setLeadForms] = useState<DiscoveredMetaLeadForm[]>([]);
   const [selectedLeadFormId, setSelectedLeadFormId] = useState("");
   const [loadingForms, setLoadingForms] = useState(false);
@@ -363,6 +616,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
   const handleSaveLocally = (status: "Active" | "Draft") => {
     if (!blueprint) return;
     let mediaId = mediaMode === "library" ? effectiveLibraryAssetId : undefined;
+    const libAsset = mediaAssets.find((m) => m.id === effectiveLibraryAssetId);
 
     if (mediaMode === "upload" && inspectedMedia) {
       const savedAsset = addMediaAsset({
@@ -384,6 +638,135 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
       mediaId = savedAsset.id;
     }
 
+    const numericBudget = Math.max(500, Number(budgetInput.replace(/[^0-9.]/g, "")) || blueprint.campaign.dailyBudget || 5000);
+    const parsedTargetCpl = Number(targetCplInput.replace(/[^0-9.]/g, ""));
+    const currentBrief: AiCampaignBrief = {
+      clientId: resolvedClientId,
+      clientName: resolvedClientName,
+      adAccountId: selectedAdAccountId || "unassigned",
+      objective,
+      budgetType,
+      budgetAmount: numericBudget,
+      targetCpl: Number.isFinite(parsedTargetCpl) && parsedTargetCpl > 0 ? parsedTargetCpl : undefined,
+      businessOffer: businessOffer.trim() || `${resolvedClientName} ${objective} promotion`,
+      locations: locations.trim() || "India",
+      ageRange: ageRange.trim() || "25 – 54",
+      gender,
+      leadFormType,
+      callPhoneNumber: isDirectCall ? effectiveCallPhone || undefined : undefined,
+      qualifierQuestion: qualifierQuestion.trim() || undefined,
+      salesTeamHours: salesTeamHours.trim() || undefined,
+      specialAdCategory,
+      media:
+        mediaMode === "upload" && inspectedMedia
+          ? {
+              source: "upload",
+              filename: inspectedMedia.filename,
+              format: inspectedMedia.format,
+              dimensions: inspectedMedia.dimensions,
+              aspectRatio: inspectedMedia.aspectRatio,
+              durationSeconds: inspectedMedia.durationSeconds,
+              sizeLabel: inspectedMedia.sizeLabel,
+            }
+          : libAsset
+            ? {
+                source: "library",
+                assetId: libAsset.id,
+                filename: libAsset.filename,
+                format:
+                  libAsset.type === "Carousel"
+                    ? "Carousel"
+                    : libAsset.type === "Image"
+                      ? "Single Image"
+                      : "Reel Video",
+                dimensions: libAsset.dimensions,
+                sizeLabel: libAsset.size,
+                pastCtr: libAsset.ctr || undefined,
+                pastCpl: libAsset.cpl || undefined,
+              }
+            : {
+                source: "none",
+                filename: "New Reel Creative",
+                format: blueprint.adCreative.format,
+              },
+    };
+
+    const aiDraftPayload: CampaignAiDraft = {
+      brief: currentBrief,
+      blueprint,
+      destinationUrl: destinationUrl || selectedClient?.website || "",
+      pageId: activePageId,
+      libraryAssetId: mediaId ?? effectiveLibraryAssetId,
+      scheduleLaunchMode,
+      customStartIso,
+      launchStatus,
+    };
+
+    const resolvedDestUrl = isDirectCall
+      ? effectiveCallPhone
+        ? `tel:${effectiveCallPhone}`
+        : "tel:"
+      : destinationUrl || selectedClient?.website || "https://";
+
+    const existingDraft = savedDraftId ? campaigns.find((c) => c.id === savedDraftId) : undefined;
+    if (existingDraft) {
+      updateCampaign(existingDraft.id, {
+        name: blueprint.campaign.name,
+        clientId: resolvedClientId,
+        clientName: resolvedClientName,
+        adAccountId: selectedAdAccountId || "unassigned",
+        objective: blueprint.campaign.objective,
+        buyingType: blueprint.campaign.buyingType,
+        specialAdCategory: blueprint.campaign.specialAdCategory,
+        status,
+        budgetType: blueprint.campaign.budgetType,
+        dailyBudget: blueprint.campaign.dailyBudget,
+        cboEnabled: blueprint.campaign.cboEnabled,
+        bidStrategy: blueprint.campaign.bidStrategy,
+        aiDraft: aiDraftPayload,
+      });
+
+      const existingAdSet = adSets.find((s) => s.campaignId === existingDraft.id);
+      if (existingAdSet) {
+        updateAdSet(existingAdSet.id, {
+          name: blueprint.adSet.name,
+          campaignName: blueprint.campaign.name,
+          clientId: resolvedClientId,
+          clientName: resolvedClientName,
+          locations: blueprint.adSet.locations,
+          ageRange: blueprint.adSet.ageRange,
+          gender: blueprint.adSet.gender,
+          placement: blueprint.adSet.placements,
+          optimizationGoal: blueprint.adSet.optimizationGoal,
+          schedule: blueprint.adSet.schedule,
+          dailyBudget: blueprint.campaign.dailyBudget,
+        });
+      }
+
+      const existingAd = ads.find((ad) => ad.campaignId === existingDraft.id);
+      if (existingAd) {
+        updateAd(existingAd.id, {
+          name: blueprint.adCreative.adName,
+          campaignName: blueprint.campaign.name,
+          clientId: resolvedClientId,
+          clientName: resolvedClientName,
+          format: blueprint.adCreative.format,
+          facebookPage: selectedPage?.name ?? existingAd.facebookPage,
+          instagramHandle: selectedPage?.instagramHandle ?? existingAd.instagramHandle,
+          primaryText: blueprint.adCreative.primaryText,
+          headline: blueprint.adCreative.headline,
+          destinationUrl: resolvedDestUrl,
+          cta: blueprint.adCreative.cta,
+        });
+      }
+
+      showToast(
+        "Draft updated in AdPilot",
+        `${blueprint.campaign.name} (${existingDraft.id}) saved. Stay here to tweak or publish to Meta anytime.`
+      );
+      return;
+    }
+
     const createdCampaign = addCampaign({
       name: blueprint.campaign.name,
       clientId: resolvedClientId,
@@ -403,6 +786,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
           : blueprint.campaign.objective === "Conversions"
             ? "Conv."
             : "Leads",
+      aiDraft: aiDraftPayload,
     });
 
     const createdAdSet = addAdSet({
@@ -436,12 +820,11 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
       instagramHandle: selectedPage?.instagramHandle ?? "@instagram",
       primaryText: blueprint.adCreative.primaryText,
       headline: blueprint.adCreative.headline,
-      destinationUrl: destinationUrl || selectedClient?.website || "https://",
+      destinationUrl: resolvedDestUrl,
       cta: blueprint.adCreative.cta,
     });
 
-    void mediaId;
-    router.push(`/campaigns/detail?id=${createdCampaign.id}`);
+    setSavedDraftId(createdCampaign.id);
   };
 
   const handlePublishToMeta = async () => {
@@ -512,6 +895,11 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
         adId: result.adId,
         warnings: result.warnings,
       });
+
+      if (result.campaignId && savedDraftId && savedDraftId.startsWith("cmp_")) {
+        deleteCampaign(savedDraftId);
+        setSavedDraftId(null);
+      }
 
       syncAdAccount(selectedAdAccountId, { silent: true });
 
@@ -1486,6 +1874,25 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
               </div>
             )}
 
+            {savedDraftId ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200">
+                <div>
+                  <span className="font-semibold">
+                    Saved in AdPilot (Draft {savedDraftId})
+                  </span>
+                  <span className="ml-1.5 text-[11px] opacity-85">
+                    — Edit anytime or publish to Meta directly from this builder.
+                  </span>
+                </div>
+                <Link
+                  href={`/campaigns/detail?id=${savedDraftId}`}
+                  className="font-semibold text-[#1456db] hover:underline dark:text-blue-300"
+                >
+                  View Draft Details →
+                </Link>
+              </div>
+            ) : null}
+
             {publishResult ? (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
                 <div className="font-semibold">
@@ -1529,7 +1936,7 @@ export function AiCampaignBuilder({ onApplyToWizard }: AiCampaignBuilderProps) {
                   onClick={() => handleSaveLocally("Draft")}
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
-                  <span>Save in AdPilot</span>
+                  <span>{savedDraftId ? "Update Saved Draft" : "Save in AdPilot"}</span>
                 </button>
 
                 <button

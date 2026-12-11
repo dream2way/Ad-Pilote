@@ -58,6 +58,17 @@ export interface MetaAdAccount {
 export type CampaignStatus = "Active" | "Paused" | "Draft";
 export type CampaignObjective = "Leads" | "Sales" | "Engagement" | "Conversions";
 
+export interface CampaignAiDraft {
+  brief: AiCampaignBrief;
+  blueprint: AiCampaignBlueprint;
+  destinationUrl?: string;
+  pageId?: string;
+  libraryAssetId?: string;
+  scheduleLaunchMode?: "recommended" | "immediate";
+  customStartIso?: string;
+  launchStatus?: "PAUSED" | "ACTIVE";
+}
+
 export interface Campaign {
   id: string;
   name: string;
@@ -84,6 +95,7 @@ export interface Campaign {
   impressions: number;
   reach: number;
   clicks: number;
+  aiDraft?: CampaignAiDraft;
 }
 
 export interface AdSet {

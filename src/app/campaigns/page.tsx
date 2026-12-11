@@ -232,6 +232,14 @@ export default function CampaignsPage() {
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-3">
+                        {c.status === "Draft" || Boolean(c.aiDraft) ? (
+                          <Link
+                            href={`/campaigns/new?mode=ai&draftId=${c.id}`}
+                            className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                          >
+                            AI Builder
+                          </Link>
+                        ) : null}
                         <Link
                           href={`/campaigns/edit?id=${c.id}`}
                           className="font-semibold text-[#1456db] hover:underline dark:text-blue-400"

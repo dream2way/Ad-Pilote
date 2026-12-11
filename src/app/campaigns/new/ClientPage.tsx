@@ -50,10 +50,12 @@ const STEP_META = [
 export default function CreateCampaignWizardPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { clients, adAccounts, mediaAssets, addCampaign, addAdSet, addAd, showToast } =
+  const { clients, adAccounts, campaigns, mediaAssets, addCampaign, addAdSet, addAd, showToast } =
     useAdPilot();
   const queryMode = searchParams.get("mode");
-  const builderMode: "ai" | "manual" = queryMode === "ai" ? "ai" : "manual";
+  const draftId = searchParams.get("draftId") ?? undefined;
+  const draftCampaign = draftId ? campaigns.find((c) => c.id === draftId) : undefined;
+  const builderMode: "ai" | "manual" = queryMode === "ai" || Boolean(draftId) ? "ai" : "manual";
   const setBuilderMode = (next: "ai" | "manual") => {
     router.replace(`/campaigns/new?mode=${next}`);
   };
@@ -288,7 +290,11 @@ export default function CreateCampaignWizardPage() {
       </div>
 
       {builderMode === "ai" ? (
-        <AiCampaignBuilder onApplyToWizard={handleApplyBlueprintToWizard} />
+        <AiCampaignBuilder
+          key={draftId ? (draftCampaign ? `draft-${draftCampaign.id}` : "draft-loading") : "new"}
+          draftId={draftId}
+          onApplyToWizard={handleApplyBlueprintToWizard}
+        />
       ) : (
       <div className="max-w-4xl rounded-xl border border-slate-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         {/* 5-Step Horizontal Stepper */}
