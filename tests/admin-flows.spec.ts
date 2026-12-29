@@ -8,9 +8,9 @@ test.describe("Platform Admin Panel Flows", () => {
     await expect(page.getByRole("heading", { name: "Platform User Management" })).toBeVisible();
 
     await page.getByRole("button", { name: /Invite \/ Create User/i }).click();
-    await page.getByLabel("Full Name").fill("Meera Nair");
-    await page.getByLabel("Email Address").fill("meera@agency.example");
-    await page.getByLabel("Organization").fill("Horizon Media");
+    await page.getByLabel("Full Name", { exact: true }).fill("Meera Nair");
+    await page.getByLabel("Email Address", { exact: true }).fill("meera@agency.example");
+    await page.getByLabel("Organization", { exact: true }).fill("Horizon Media");
     await page.getByRole("button", { name: "Create User" }).click();
 
     await expect(page.getByRole("cell", { name: "Meera Nair" })).toBeVisible();
@@ -21,13 +21,13 @@ test.describe("Platform Admin Panel Flows", () => {
     await expect(page.getByRole("button", { name: "Save Changes" })).toBeVisible();
     await page.getByRole("button", { name: "Cancel" }).click();
 
-    await page.getByLabel("Select Meera Nair").check();
+    await page.getByLabel("Select Meera Nair", { exact: true }).check();
     await page.getByRole("button", { name: "Suspend", exact: true }).click();
     await expect(page.getByRole("cell", { name: "Suspended" })).toBeVisible();
 
     await page.goto("/admin/logs");
     await expect(page.getByRole("heading", { name: "Platform Activity Logs" })).toBeVisible();
-    await expect(page.getByText(/Created user Meera Nair/i)).toBeVisible();
+    await expect(page.getByRole("cell", { name: /Created user Meera Nair/i })).toBeVisible();
   });
 
   test("creates organization with quotas, updates subscription, records invoice, and saves AI policy", async ({
