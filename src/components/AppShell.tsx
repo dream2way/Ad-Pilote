@@ -93,11 +93,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [notifOpen, setNotifOpen] = React.useState(false);
 
+  const isPublicRoute = pathname === "/login" || pathname === "/privacy-policy";
+
   React.useEffect(() => {
-    if (authRequired && !authLoading && !user && pathname !== "/login") {
+    if (authRequired && !authLoading && !user && !isPublicRoute) {
       router.replace("/login");
     }
-  }, [authRequired, authLoading, user, pathname, router]);
+  }, [authRequired, authLoading, user, isPublicRoute, router]);
 
   const navGroups: NavGroup[] = [
     {
@@ -408,7 +410,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 
-  if (pathname === "/login") {
+  if (isPublicRoute) {
     return <>{children}</>;
   }
 
