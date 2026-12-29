@@ -3,7 +3,7 @@
 import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ChevronDown, Plus, Search } from "lucide-react";
+import { ChevronDown, Play, Plus, Search } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -24,6 +24,7 @@ function AutomationRulesContent() {
     selectedClientId,
     pendingApprovalsCount,
     toggleRuleStatus,
+    runAutomationEvaluation,
   } = useAdPilot();
   const [search, setSearch] = useState("");
   const [modeFilter, setModeFilter] = useState<"All Modes" | SafetyMode>(validInitialMode);
@@ -72,6 +73,14 @@ function AutomationRulesContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => runAutomationEvaluation()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 text-xs font-semibold text-[#1456db] transition hover:bg-blue-100/70 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-300"
+          >
+            <Play className="h-3.5 w-3.5" />
+            <span>Run Rules Now</span>
+          </button>
           <Link
             href="/automation/overview"
             className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"

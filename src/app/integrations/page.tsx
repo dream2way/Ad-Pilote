@@ -4,19 +4,29 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Link2, Network, Settings, Webhook, X } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { useAuth } from "@/context/AuthContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
 export default function IntegrationsPage() {
+  const { user } = useAuth();
   const {
     adAccounts,
     integrationSettings,
     updateIntegrationSettings,
     addLead,
     clients,
+    showToast,
   } = useAdPilot();
   const [webhookModalOpen, setWebhookModalOpen] = useState(false);
-  const [webhookUrl, setWebhookUrl] = useState(integrationSettings.webhookUrl);
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const defaultCallback =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/api/meta-webhook${user?.uid ? `?uid=${encodeURIComponent(user.uid)}` : ""}`
+      : "/api/meta-webhook";
+  const [webhookUrl, setWebhookUrl] = useState(
+    integrationSettings.webhookUrl || defaultCallback
+  );
 
   const healthyCount = adAccounts.filter((a) => a.permissionStatus === "Healthy").length;
 
@@ -129,7 +139,7 @@ export default function IntegrationsPage() {
             <button
               type="button"
               onClick={() => {
-                setWebhookUrl(integrationSettings.webhookUrl);
+                setWebhookUrl(integrationSettings.webhookUrl || defaultCallback);
                 setWebhookModalOpen(true);
               }}
               className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
@@ -175,19 +185,42 @@ export default function IntegrationsPage() {
             <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => {
+                disabled={testingWebhook}
+                onClick={async () => {
                   const defaultClient = clients[0];
-                  addLead({
-                    name: `Webhook Lead #${Math.floor(100 + Math.random() * 900)}`,
-                    phone: "",
-                    email: "",
-                    clientId: defaultClient?.id ?? "default",
-                    campaignName: "Meta Lead Form",
-                  });
+                  const leadName = `Webhook Lead #${Math.floor(100 + Math.random() * 900)}`;
+                  setTestingWebhook(true);
+                  try {
+                    const target = webhookUrl.trim() || "/api/meta-webhook";
+                    const resp = await fetch(target, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        test: true,
+                        uid: user?.uid ?? "",
+                        name: leadName,
+                        campaignName: "Meta Lead Form",
+                      }),
+                    });
+                    if (resp.ok) {
+                      showToast("Webhook delivered", `Endpoint accepted test payload (${resp.status}).`);
+                    }
+                  } catch {
+                    // Local / static hosting fallback still adds test lead to CRM
+                  } finally {
+                    setTestingWebhook(false);
+                    addLead({
+                      name: leadName,
+                      phone: "",
+                      email: "",
+                      clientId: defaultClient?.id ?? "default",
+                      campaignName: "Meta Lead Form",
+                    });
+                  }
                 }}
-                className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-semibold text-[#1456db] hover:bg-blue-100/70 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
+                className="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-semibold text-[#1456db] hover:bg-blue-100/70 disabled:opacity-60 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
               >
-                Simulate Test Lead
+                {testingWebhook ? "Testing..." : "Test Webhook Endpoint"}
               </button>
 
               <div className="flex gap-2">

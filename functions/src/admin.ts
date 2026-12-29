@@ -2,12 +2,14 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { getAuth, type UserRecord } from "firebase-admin/auth";
 import { FieldValue } from "firebase-admin/firestore";
 import { onRequest, type Request } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import {
   DEFAULT_AI_CONFIG,
   defaultQuotasForPlan,
   ensureAdminApp,
   getAdminDb,
   getPlatformAiConfig,
+  incrementDailyApiRollup,
   planIdToTier,
   recordAiUsageEvent,
   requirePlatformAdmin,
@@ -63,6 +65,7 @@ interface WorkspaceStateSlice {
 interface WorkspaceDocData {
   ownerUid?: string;
   selectedAgency?: string;
+  archivedFromAdmin?: boolean;
   state?: WorkspaceStateSlice;
   updatedAt?: { toDate?: () => Date } | string;
 }
@@ -77,9 +80,11 @@ interface OrgDocData {
   status?: SubscriptionStatusLabel;
   seatLimit?: number;
   metaAccountLimit?: number;
+  clientLimit?: number;
   renewalDate?: string;
   billingProvider?: "Manual" | "Stripe" | "Razorpay";
   externalSubId?: string;
+  externalCustomerId?: string;
   createdAtIso?: string;
   updatedAtIso?: string;
 }
@@ -130,8 +135,24 @@ async function listAllAuthUsers(): Promise<UserRecord[]> {
     const result = await auth.listUsers(1000, pageToken);
     users.push(...result.users);
     pageToken = result.pageToken;
-  } while (pageToken && users.length < 5000);
+  } while (pageToken);
   return users;
+}
+
+async function purgeUserTelemetry(uid: string): Promise<void> {
+  const db = getAdminDb();
+  for (const colName of ["aiUsageEvents", "metaApiUsageEvents"] as const) {
+    for (let batchIdx = 0; batchIdx < 10; batchIdx += 1) {
+      const snap = await db.collection(colName).where("uid", "==", uid).limit(400).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      for (const doc of snap.docs) {
+        batch.delete(doc.ref);
+      }
+      await batch.commit();
+      if (snap.size < 400) break;
+    }
+  }
 }
 
 async function buildUnifiedOrganizations() {
@@ -143,12 +164,16 @@ async function buildUnifiedOrganizations() {
   ]);
 
   const userEmailByUid = new Map<string, string>();
+  const userUidByEmail = new Map<string, string>();
   const userCountByOrgName = new Map<string, number>();
   for (const doc of userSnap.docs) {
     const data = doc.data();
     const uid = typeof data.uid === "string" ? data.uid : doc.id;
-    const email = typeof data.email === "string" ? data.email : "";
-    if (email) userEmailByUid.set(uid, email);
+    const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+    if (email) {
+      userEmailByUid.set(uid, email);
+      userUidByEmail.set(email, uid);
+    }
     const orgName = typeof data.organization === "string" ? data.organization.trim().toLowerCase() : "";
     if (orgName) {
       userCountByOrgName.set(orgName, (userCountByOrgName.get(orgName) ?? 0) + 1);
@@ -177,6 +202,7 @@ async function buildUnifiedOrganizations() {
     aiThreadsCount: number;
     seatLimit: number;
     metaAccountLimit: number;
+    clientLimit: number;
     renewalDate: string;
     billingProvider: "Manual" | "Stripe" | "Razorpay";
     externalSubId?: string;
@@ -189,9 +215,18 @@ async function buildUnifiedOrganizations() {
 
   for (const doc of orgSnap.docs) {
     const data = doc.data() as OrgDocData;
-    const ownerUid = data.ownerUid || doc.id;
+    const normalizedOwnerEmail = (data.ownerEmail ?? "").trim().toLowerCase();
+    const resolvedOwnerUid =
+      data.ownerUid ||
+      (normalizedOwnerEmail ? userUidByEmail.get(normalizedOwnerEmail) ?? "" : "") ||
+      (wsByUid.has(doc.id) ? doc.id : "");
+    const ownerUid = resolvedOwnerUid || doc.id;
     const ws = wsByUid.get(ownerUid);
     if (ws) seenWorkspaceUids.add(ownerUid);
+    // Backfill ownerUid lazily when an invited owner signs up later
+    if (!data.ownerUid && resolvedOwnerUid) {
+      void doc.ref.set({ ownerUid: resolvedOwnerUid }, { merge: true }).catch(() => undefined);
+    }
 
     const state = ws?.state ?? {};
     const clients = (state.clients ?? []).filter((c) => !c.hidden);
@@ -223,6 +258,7 @@ async function buildUnifiedOrganizations() {
       seatLimit: typeof data.seatLimit === "number" ? data.seatLimit : quotas.seatLimit,
       metaAccountLimit:
         typeof data.metaAccountLimit === "number" ? data.metaAccountLimit : quotas.metaAccountLimit,
+      clientLimit: typeof data.clientLimit === "number" ? data.clientLimit : quotas.clientLimit,
       renewalDate: data.renewalDate || addDaysIso(30),
       billingProvider: data.billingProvider ?? "Manual",
       externalSubId: data.externalSubId,
@@ -258,7 +294,7 @@ async function buildUnifiedOrganizations() {
   }
 
   for (const [uid, ws] of wsByUid.entries()) {
-    if (seenWorkspaceUids.has(uid)) continue;
+    if (seenWorkspaceUids.has(uid) || ws.archivedFromAdmin) continue;
     const state = ws.state ?? {};
     const clients = (state.clients ?? []).filter((c) => !c.hidden);
     const adAccounts = (state.adAccounts ?? []).filter((a) => !a.hidden);
@@ -288,6 +324,7 @@ async function buildUnifiedOrganizations() {
       aiThreadsCount: state.aiThreads?.length ?? 0,
       seatLimit: quotas.seatLimit,
       metaAccountLimit: quotas.metaAccountLimit,
+      clientLimit: quotas.clientLimit,
       renewalDate: addDaysIso(30),
       billingProvider: "Manual",
       clientsSummary: clients.slice(0, 25).map((c) => ({
@@ -470,12 +507,19 @@ export const platformAdmin = onRequest(
           const since24h = Date.now() - 24 * 3_600_000;
           const since7d = Date.now() - 7 * 86_400_000;
           const since30d = Date.now() - 30 * 86_400_000;
-          const [orgs, users, api7dSnap, aiSnap, logsSnap] = await Promise.all([
+          const dayKeys7d: string[] = [];
+          for (let i = 6; i >= 0; i -= 1) {
+            dayKeys7d.push(new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10));
+          }
+          const [orgs, users, api7dSnap, aiSnap, logsSnap, rollupSnaps] = await Promise.all([
             buildUnifiedOrganizations(),
             buildUnifiedUsers(),
             db.collection("metaApiUsageEvents").where("timestampMs", ">=", since7d).get(),
             db.collection("aiUsageEvents").where("timestampMs", ">=", since30d).get(),
             db.collection("platformLogs").orderBy("timestampMs", "desc").limit(10).get(),
+            Promise.all(
+              dayKeys7d.map((k) => db.collection("platformDailyStats").doc(k).get())
+            ),
           ]);
 
           const api24hDocs = api7dSnap.docs.filter(
@@ -488,17 +532,36 @@ export const platformAdmin = onRequest(
               ? Math.round(((totalApiCalls - apiErrors) / totalApiCalls) * 1000) / 10
               : null;
 
-          // Build 7-day daily activity series for the Admin Dashboard trend chart
+          // Build 7-day daily activity series using rollup docs where populated, falling back to raw buckets
           const dayBuckets = new Map<
             string,
-            { isoDate: string; date: string; apiCalls: number; aiQueries: number; errors: number }
+            { isoDate: string; date: string; apiCalls: number; aiQueries: number; errors: number; hasRollup: boolean }
           >();
-          for (let i = 6; i >= 0; i -= 1) {
-            const dt = new Date(Date.now() - i * 86_400_000);
-            const isoDate = dt.toISOString().slice(0, 10);
+          dayKeys7d.forEach((isoDate, idx) => {
+            const dt = new Date(`${isoDate}T12:00:00Z`);
             const label = dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-            dayBuckets.set(isoDate, { isoDate, date: label, apiCalls: 0, aiQueries: 0, errors: 0 });
-          }
+            const rollup = rollupSnaps[idx];
+            if (rollup?.exists) {
+              const r = rollup.data() ?? {};
+              dayBuckets.set(isoDate, {
+                isoDate,
+                date: label,
+                apiCalls: Number(r.apiCalls ?? 0),
+                aiQueries: Number(r.aiQueries ?? 0),
+                errors: Number(r.errors ?? 0),
+                hasRollup: true,
+              });
+            } else {
+              dayBuckets.set(isoDate, {
+                isoDate,
+                date: label,
+                apiCalls: 0,
+                aiQueries: 0,
+                errors: 0,
+                hasRollup: false,
+              });
+            }
+          });
 
           for (const d of api7dSnap.docs) {
             const data = d.data();
@@ -506,7 +569,7 @@ export const platformAdmin = onRequest(
             if (!ts) continue;
             const key = new Date(ts).toISOString().slice(0, 10);
             const bucket = dayBuckets.get(key);
-            if (bucket) {
+            if (bucket && !bucket.hasRollup) {
               bucket.apiCalls += 1;
               if (data?.isError) bucket.errors += 1;
             }
@@ -518,11 +581,21 @@ export const platformAdmin = onRequest(
             if (!ts || ts < since7d) continue;
             const key = new Date(ts).toISOString().slice(0, 10);
             const bucket = dayBuckets.get(key);
-            if (bucket) {
+            if (bucket && !bucket.hasRollup) {
               bucket.aiQueries += 1;
               if (data?.status === "error" || data?.status === "blocked") bucket.errors += 1;
             }
           }
+
+          const dailySeries = Array.from(dayBuckets.values()).map(
+            ({ isoDate, date, apiCalls, aiQueries, errors }) => ({
+              isoDate,
+              date,
+              apiCalls,
+              aiQueries,
+              errors,
+            })
+          );
 
           const recentLogs = logsSnap.docs.slice(0, 8).map((d) => {
             const data = d.data();
@@ -553,7 +626,7 @@ export const platformAdmin = onRequest(
             aiThreadsTotal,
             activeSubscriptions: activeSubs,
             recentLogsCount: logsSnap.size,
-            dailySeries: Array.from(dayBuckets.values()),
+            dailySeries,
             recentLogs,
           });
           return;
@@ -567,7 +640,61 @@ export const platformAdmin = onRequest(
 
         if (action === "organizations") {
           const organizations = await buildUnifiedOrganizations();
-          res.status(200).json({ organizations });
+          const wsSnap = await db
+            .collection("workspaces")
+            .where("archivedFromAdmin", "==", true)
+            .get();
+          const archivedWorkspaces = wsSnap.docs.map((doc) => {
+            const data = doc.data() as WorkspaceDocData;
+            return {
+              uid: doc.id,
+              name:
+                data.selectedAgency ||
+                data.state?.selectedAgency ||
+                `Workspace ${doc.id.slice(0, 6)}`,
+              updatedAt: formatDateIso(data.updatedAt),
+            };
+          });
+          res.status(200).json({ organizations, archivedWorkspaces });
+          return;
+        }
+
+        if (action === "workspace_inspector") {
+          const uid = String(req.query.uid ?? "").trim();
+          if (!uid) {
+            res.status(400).json({ error: "uid is required" });
+            return;
+          }
+          const wsSnap = await db.collection("workspaces").doc(uid).get();
+          if (!wsSnap.exists) {
+            res.status(404).json({ error: "Workspace document not found" });
+            return;
+          }
+          const data = wsSnap.data() as WorkspaceDocData & {
+            state?: WorkspaceStateSlice & {
+              automationRules?: Array<{ id?: string; name?: string; status?: string; safetyMode?: string; executions?: number }>;
+              securityLogs?: Array<{ id?: string; timestamp?: string; actor?: string; event?: string; severity?: string }>;
+            };
+          };
+          const state = data.state ?? {};
+          res.status(200).json({
+            uid,
+            archivedFromAdmin: Boolean(data.archivedFromAdmin),
+            selectedAgency: data.selectedAgency || state.selectedAgency || "AdPilot Workspace",
+            subscriptionPlan: state.subscriptionPlan || "agency",
+            updatedAt: formatDateIso(data.updatedAt),
+            counts: {
+              clients: (state.clients ?? []).filter((c) => !c.hidden).length,
+              adAccounts: (state.adAccounts ?? []).filter((a) => !a.hidden).length,
+              campaigns: (state.campaigns ?? []).length,
+              leads: (state.leads ?? []).length,
+              teamMembers: (state.teamMembers ?? []).length,
+              automationRules: (state.automationRules ?? []).length,
+              aiThreads: (state.aiThreads ?? []).length,
+            },
+            automationRules: (state.automationRules ?? []).slice(0, 20),
+            recentSecurityLogs: (state.securityLogs ?? []).slice(0, 15),
+          });
           return;
         }
 
@@ -585,7 +712,8 @@ export const platformAdmin = onRequest(
             tier: org.plan,
             planId: org.planId,
             renewalDate: org.renewalDate,
-            status: org.status === "Suspended" ? "Past Due" : org.status,
+            status:
+              org.status === "Suspended" || org.status === "Canceled" ? "Past Due" : org.status,
             billingProvider: org.billingProvider,
             externalSubId: org.externalSubId ?? "",
           }));
@@ -949,14 +1077,32 @@ export const platformAdmin = onRequest(
               },
               {
                 id: "svc-webhooks",
-                service: "Billing & Telemetry Webhooks",
+                service: "Billing & Meta Webhooks",
                 region: "us-central1",
                 latencyMs: 1,
-                queueDepth:
-                  process.env.STRIPE_WEBHOOK_SECRET || process.env.RAZORPAY_WEBHOOK_SECRET
-                    ? "Webhook signature active"
-                    : "Manual mode (secrets optional)",
+                queueDepth: [
+                  process.env.STRIPE_WEBHOOK_SECRET ? "Stripe HMAC" : null,
+                  process.env.RAZORPAY_WEBHOOK_SECRET ? "Razorpay HMAC" : null,
+                  process.env.META_WEBHOOK_VERIFY_TOKEN ? "Meta Leadgen" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "Manual / unsigned fallback",
                 status: "Healthy",
+              },
+              {
+                id: "svc-email",
+                service: "Outbound Email Delivery",
+                region: "us-central1",
+                latencyMs: 1,
+                queueDepth: process.env.RESEND_API_KEY?.trim()
+                  ? "Resend API configured"
+                  : process.env.EMAIL_WEBHOOK_URL?.trim()
+                    ? "Email webhook configured"
+                    : "Client mailto fallback (no server key)",
+                status:
+                  process.env.RESEND_API_KEY?.trim() || process.env.EMAIL_WEBHOOK_URL?.trim()
+                    ? "Healthy"
+                    : "Degraded",
               },
             ],
           });
@@ -1183,6 +1329,32 @@ export const platformAdmin = onRequest(
 
           await db.collection("users").doc(uid).set(patch, { merge: true });
 
+          // Keep matching owner workspace teamMembers role in sync
+          if (typeof body.role === "string" || typeof body.organization === "string") {
+            const userSnap = await db.collection("users").doc(uid).get();
+            const userEmail = String(userSnap.data()?.email ?? "").toLowerCase();
+            const orgName = String(body.organization ?? userSnap.data()?.organization ?? "").trim();
+            if (orgName && userEmail) {
+              const orgs = await buildUnifiedOrganizations();
+              const matchedOrg = orgs.find((o) => o.name.toLowerCase() === orgName.toLowerCase());
+              if (matchedOrg?.ownerUid) {
+                const wsRef = db.collection("workspaces").doc(matchedOrg.ownerUid);
+                const wsSnap = await wsRef.get();
+                if (wsSnap.exists) {
+                  const wsData = wsSnap.data() as WorkspaceDocData;
+                  const members = wsData.state?.teamMembers ?? [];
+                  const mappedRole = body.role === "Org Owner" ? "Organization Owner" : body.role;
+                  const nextMembers = members.map((m) =>
+                    m.id === uid || (m.email ?? "").toLowerCase() === userEmail
+                      ? { ...m, ...(mappedRole ? { role: mappedRole } : {}) }
+                      : m
+                  );
+                  await wsRef.update({ "state.teamMembers": nextMembers });
+                }
+              }
+            }
+          }
+
           await writePlatformLog({
             actorUid: caller.uid,
             actor: actorLabel,
@@ -1193,6 +1365,69 @@ export const platformAdmin = onRequest(
           });
 
           res.status(200).json({ ok: true });
+          return;
+        }
+
+        if (action === "restore_organization") {
+          const uid = String(body.uid ?? "").trim();
+          if (!uid) {
+            res.status(400).json({ error: "uid is required" });
+            return;
+          }
+          const wsRef = db.collection("workspaces").doc(uid);
+          const wsSnap = await wsRef.get();
+          const wsData = (wsSnap.data() ?? {}) as WorkspaceDocData;
+          const userSnap = await db.collection("users").doc(uid).get();
+          const userData = userSnap.data() ?? {};
+          const name = String(
+            body.name ||
+              wsData.selectedAgency ||
+              wsData.state?.selectedAgency ||
+              userData.organization ||
+              `Workspace ${uid.slice(0, 6)}`
+          ).trim();
+          const plan = (String(body.plan ?? "Agency Suite") as SubscriptionTierLabel);
+          const planId = tierToPlanId(plan);
+          const quotas = defaultQuotasForPlan(planId);
+          const nowIso = new Date().toISOString();
+
+          if (wsSnap.exists) {
+            await wsRef.set({ archivedFromAdmin: false }, { merge: true });
+          }
+
+          await db
+            .collection("organizations")
+            .doc(uid)
+            .set(
+              {
+                id: uid,
+                ownerUid: uid,
+                ownerEmail: String(userData.email ?? ""),
+                name,
+                plan,
+                planId,
+                status: "Active",
+                seatLimit: quotas.seatLimit,
+                metaAccountLimit: quotas.metaAccountLimit,
+                clientLimit: quotas.clientLimit,
+                renewalDate: addDaysIso(30),
+                billingProvider: "Manual",
+                updatedAtIso: nowIso,
+              },
+              { merge: true }
+            );
+
+          await syncWorkspacePlanAndName({ ownerUid: uid, planId, organizationName: name });
+          await writePlatformLog({
+            actorUid: caller.uid,
+            actor: actorLabel,
+            organization: name,
+            event: `Restored organization workspace "${name}" (${uid})`,
+            category: "admin",
+            severity: "Info",
+          });
+
+          res.status(200).json({ ok: true, id: uid });
           return;
         }
 
@@ -1242,6 +1477,32 @@ export const platformAdmin = onRequest(
               await getAuth().updateUser(uid, { disabled: nextStatus === "Suspended" });
             }
             await db.collection("users").doc(uid).set(patch, { merge: true });
+
+          // Keep matching owner workspace teamMembers role in sync
+          if (typeof body.role === "string" || typeof body.organization === "string") {
+            const userSnap = await db.collection("users").doc(uid).get();
+            const userEmail = String(userSnap.data()?.email ?? "").toLowerCase();
+            const orgName = String(body.organization ?? userSnap.data()?.organization ?? "").trim();
+            if (orgName && userEmail) {
+              const orgs = await buildUnifiedOrganizations();
+              const matchedOrg = orgs.find((o) => o.name.toLowerCase() === orgName.toLowerCase());
+              if (matchedOrg?.ownerUid) {
+                const wsRef = db.collection("workspaces").doc(matchedOrg.ownerUid);
+                const wsSnap = await wsRef.get();
+                if (wsSnap.exists) {
+                  const wsData = wsSnap.data() as WorkspaceDocData;
+                  const members = wsData.state?.teamMembers ?? [];
+                  const mappedRole = body.role === "Org Owner" ? "Organization Owner" : body.role;
+                  const nextMembers = members.map((m) =>
+                    m.id === uid || (m.email ?? "").toLowerCase() === userEmail
+                      ? { ...m, ...(mappedRole ? { role: mappedRole } : {}) }
+                      : m
+                  );
+                  await wsRef.update({ "state.teamMembers": nextMembers });
+                }
+              }
+            }
+          }
             updatedCount += 1;
           }
 
@@ -1269,11 +1530,32 @@ export const platformAdmin = onRequest(
             return;
           }
 
+          const targetUserSnap = await db.collection("users").doc(uid).get();
+          const targetEmail = String(targetUserSnap.data()?.email ?? "").toLowerCase();
+
           await getAuth().deleteUser(uid).catch(() => undefined);
           await Promise.all([
             db.collection("users").doc(uid).delete().catch(() => undefined),
             db.collection("platformAdmins").doc(uid).delete().catch(() => undefined),
+            db.collection("workspaces").doc(uid).delete().catch(() => undefined),
+            db.collection("organizations").doc(uid).delete().catch(() => undefined),
+            purgeUserTelemetry(uid).catch(() => undefined),
           ]);
+
+          // Remove deleted user from any owner workspace teamMembers array
+          if (targetEmail) {
+            const wsSnap = await db.collection("workspaces").get();
+            for (const wsDoc of wsSnap.docs) {
+              const wsData = wsDoc.data() as WorkspaceDocData;
+              const members = wsData.state?.teamMembers ?? [];
+              const filtered = members.filter(
+                (m) => m.id !== uid && (m.email ?? "").toLowerCase() !== targetEmail
+              );
+              if (filtered.length !== members.length) {
+                await wsDoc.ref.update({ "state.teamMembers": filtered }).catch(() => undefined);
+              }
+            }
+          }
 
           await writePlatformLog({
             actorUid: caller.uid,
@@ -1288,6 +1570,69 @@ export const platformAdmin = onRequest(
           return;
         }
 
+        if (action === "restore_organization") {
+          const uid = String(body.uid ?? "").trim();
+          if (!uid) {
+            res.status(400).json({ error: "uid is required" });
+            return;
+          }
+          const wsRef = db.collection("workspaces").doc(uid);
+          const wsSnap = await wsRef.get();
+          const wsData = (wsSnap.data() ?? {}) as WorkspaceDocData;
+          const userSnap = await db.collection("users").doc(uid).get();
+          const userData = userSnap.data() ?? {};
+          const name = String(
+            body.name ||
+              wsData.selectedAgency ||
+              wsData.state?.selectedAgency ||
+              userData.organization ||
+              `Workspace ${uid.slice(0, 6)}`
+          ).trim();
+          const plan = (String(body.plan ?? "Agency Suite") as SubscriptionTierLabel);
+          const planId = tierToPlanId(plan);
+          const quotas = defaultQuotasForPlan(planId);
+          const nowIso = new Date().toISOString();
+
+          if (wsSnap.exists) {
+            await wsRef.set({ archivedFromAdmin: false }, { merge: true });
+          }
+
+          await db
+            .collection("organizations")
+            .doc(uid)
+            .set(
+              {
+                id: uid,
+                ownerUid: uid,
+                ownerEmail: String(userData.email ?? ""),
+                name,
+                plan,
+                planId,
+                status: "Active",
+                seatLimit: quotas.seatLimit,
+                metaAccountLimit: quotas.metaAccountLimit,
+                clientLimit: quotas.clientLimit,
+                renewalDate: addDaysIso(30),
+                billingProvider: "Manual",
+                updatedAtIso: nowIso,
+              },
+              { merge: true }
+            );
+
+          await syncWorkspacePlanAndName({ ownerUid: uid, planId, organizationName: name });
+          await writePlatformLog({
+            actorUid: caller.uid,
+            actor: actorLabel,
+            organization: name,
+            event: `Restored organization workspace "${name}" (${uid})`,
+            category: "admin",
+            severity: "Info",
+          });
+
+          res.status(200).json({ ok: true, id: uid });
+          return;
+        }
+
         if (action === "create_organization") {
           const name = String(body.name ?? "").trim();
           const ownerEmail = String(body.ownerEmail ?? "").trim().toLowerCase();
@@ -1296,6 +1641,7 @@ export const platformAdmin = onRequest(
           const defaults = defaultQuotasForPlan(planId);
           const seatLimit = Math.max(1, Number(body.seatLimit ?? defaults.seatLimit));
           const metaAccountLimit = Math.max(1, Number(body.metaAccountLimit ?? defaults.metaAccountLimit));
+          const clientLimit = Math.max(1, Number(body.clientLimit ?? defaults.clientLimit));
           const status = (String(body.status ?? "Active") as SubscriptionStatusLabel);
 
           if (!name) {
@@ -1325,6 +1671,7 @@ export const platformAdmin = onRequest(
                 status,
                 seatLimit,
                 metaAccountLimit,
+                clientLimit,
                 renewalDate: addDaysIso(30),
                 billingProvider: "Manual",
                 createdAtIso: nowIso,
@@ -1332,6 +1679,9 @@ export const platformAdmin = onRequest(
               },
               { merge: true }
             );
+          if (ownerUid) {
+            await db.collection("workspaces").doc(ownerUid).set({ archivedFromAdmin: false }, { merge: true }).catch(() => undefined);
+          }
 
           await syncWorkspacePlanAndName({ ownerUid, planId, organizationName: name });
           await writePlatformLog({
@@ -1366,6 +1716,10 @@ export const platformAdmin = onRequest(
             1,
             Number(body.metaAccountLimit ?? existing.metaAccountLimit ?? defaultQuotasForPlan(planId).metaAccountLimit)
           );
+          const clientLimit = Math.max(
+            1,
+            Number(body.clientLimit ?? existing.clientLimit ?? defaultQuotasForPlan(planId).clientLimit)
+          );
 
           await db
             .collection("organizations")
@@ -1380,6 +1734,7 @@ export const platformAdmin = onRequest(
                 status,
                 seatLimit,
                 metaAccountLimit,
+                clientLimit,
                 updatedAtIso: new Date().toISOString(),
               },
               { merge: true }
@@ -1399,6 +1754,69 @@ export const platformAdmin = onRequest(
           return;
         }
 
+        if (action === "restore_organization") {
+          const uid = String(body.uid ?? "").trim();
+          if (!uid) {
+            res.status(400).json({ error: "uid is required" });
+            return;
+          }
+          const wsRef = db.collection("workspaces").doc(uid);
+          const wsSnap = await wsRef.get();
+          const wsData = (wsSnap.data() ?? {}) as WorkspaceDocData;
+          const userSnap = await db.collection("users").doc(uid).get();
+          const userData = userSnap.data() ?? {};
+          const name = String(
+            body.name ||
+              wsData.selectedAgency ||
+              wsData.state?.selectedAgency ||
+              userData.organization ||
+              `Workspace ${uid.slice(0, 6)}`
+          ).trim();
+          const plan = (String(body.plan ?? "Agency Suite") as SubscriptionTierLabel);
+          const planId = tierToPlanId(plan);
+          const quotas = defaultQuotasForPlan(planId);
+          const nowIso = new Date().toISOString();
+
+          if (wsSnap.exists) {
+            await wsRef.set({ archivedFromAdmin: false }, { merge: true });
+          }
+
+          await db
+            .collection("organizations")
+            .doc(uid)
+            .set(
+              {
+                id: uid,
+                ownerUid: uid,
+                ownerEmail: String(userData.email ?? ""),
+                name,
+                plan,
+                planId,
+                status: "Active",
+                seatLimit: quotas.seatLimit,
+                metaAccountLimit: quotas.metaAccountLimit,
+                clientLimit: quotas.clientLimit,
+                renewalDate: addDaysIso(30),
+                billingProvider: "Manual",
+                updatedAtIso: nowIso,
+              },
+              { merge: true }
+            );
+
+          await syncWorkspacePlanAndName({ ownerUid: uid, planId, organizationName: name });
+          await writePlatformLog({
+            actorUid: caller.uid,
+            actor: actorLabel,
+            organization: name,
+            event: `Restored organization workspace "${name}" (${uid})`,
+            category: "admin",
+            severity: "Info",
+          });
+
+          res.status(200).json({ ok: true, id: uid });
+          return;
+        }
+
         if (action === "delete_organization") {
           const id = String(body.id ?? "").trim();
           if (!id) {
@@ -1406,8 +1824,18 @@ export const platformAdmin = onRequest(
             return;
           }
           const existingSnap = await db.collection("organizations").doc(id).get();
+          const ownerUid = String(existingSnap.data()?.ownerUid ?? id);
           const orgName = String(existingSnap.data()?.name ?? id);
           await db.collection("organizations").doc(id).delete().catch(() => undefined);
+
+          // Prevent auto-discovered workspace from immediately resurrecting the deleted org
+          if (ownerUid) {
+            const wsRef = db.collection("workspaces").doc(ownerUid);
+            const wsSnap = await wsRef.get();
+            if (wsSnap.exists) {
+              await wsRef.update({ archivedFromAdmin: true }).catch(() => undefined);
+            }
+          }
 
           await writePlatformLog({
             actorUid: caller.uid,
@@ -1419,6 +1847,69 @@ export const platformAdmin = onRequest(
           });
 
           res.status(200).json({ ok: true });
+          return;
+        }
+
+        if (action === "restore_organization") {
+          const uid = String(body.uid ?? "").trim();
+          if (!uid) {
+            res.status(400).json({ error: "uid is required" });
+            return;
+          }
+          const wsRef = db.collection("workspaces").doc(uid);
+          const wsSnap = await wsRef.get();
+          const wsData = (wsSnap.data() ?? {}) as WorkspaceDocData;
+          const userSnap = await db.collection("users").doc(uid).get();
+          const userData = userSnap.data() ?? {};
+          const name = String(
+            body.name ||
+              wsData.selectedAgency ||
+              wsData.state?.selectedAgency ||
+              userData.organization ||
+              `Workspace ${uid.slice(0, 6)}`
+          ).trim();
+          const plan = (String(body.plan ?? "Agency Suite") as SubscriptionTierLabel);
+          const planId = tierToPlanId(plan);
+          const quotas = defaultQuotasForPlan(planId);
+          const nowIso = new Date().toISOString();
+
+          if (wsSnap.exists) {
+            await wsRef.set({ archivedFromAdmin: false }, { merge: true });
+          }
+
+          await db
+            .collection("organizations")
+            .doc(uid)
+            .set(
+              {
+                id: uid,
+                ownerUid: uid,
+                ownerEmail: String(userData.email ?? ""),
+                name,
+                plan,
+                planId,
+                status: "Active",
+                seatLimit: quotas.seatLimit,
+                metaAccountLimit: quotas.metaAccountLimit,
+                clientLimit: quotas.clientLimit,
+                renewalDate: addDaysIso(30),
+                billingProvider: "Manual",
+                updatedAtIso: nowIso,
+              },
+              { merge: true }
+            );
+
+          await syncWorkspacePlanAndName({ ownerUid: uid, planId, organizationName: name });
+          await writePlatformLog({
+            actorUid: caller.uid,
+            actor: actorLabel,
+            organization: name,
+            event: `Restored organization workspace "${name}" (${uid})`,
+            category: "admin",
+            severity: "Info",
+          });
+
+          res.status(200).json({ ok: true, id: uid });
           return;
         }
 
@@ -1460,6 +1951,7 @@ export const platformAdmin = onRequest(
                 externalSubId,
                 seatLimit: existing.seatLimit ?? quotas.seatLimit,
                 metaAccountLimit: existing.metaAccountLimit ?? quotas.metaAccountLimit,
+                clientLimit: existing.clientLimit ?? quotas.clientLimit,
                 updatedAtIso: new Date().toISOString(),
               },
               { merge: true }
@@ -1476,6 +1968,69 @@ export const platformAdmin = onRequest(
           });
 
           res.status(200).json({ ok: true });
+          return;
+        }
+
+        if (action === "restore_organization") {
+          const uid = String(body.uid ?? "").trim();
+          if (!uid) {
+            res.status(400).json({ error: "uid is required" });
+            return;
+          }
+          const wsRef = db.collection("workspaces").doc(uid);
+          const wsSnap = await wsRef.get();
+          const wsData = (wsSnap.data() ?? {}) as WorkspaceDocData;
+          const userSnap = await db.collection("users").doc(uid).get();
+          const userData = userSnap.data() ?? {};
+          const name = String(
+            body.name ||
+              wsData.selectedAgency ||
+              wsData.state?.selectedAgency ||
+              userData.organization ||
+              `Workspace ${uid.slice(0, 6)}`
+          ).trim();
+          const plan = (String(body.plan ?? "Agency Suite") as SubscriptionTierLabel);
+          const planId = tierToPlanId(plan);
+          const quotas = defaultQuotasForPlan(planId);
+          const nowIso = new Date().toISOString();
+
+          if (wsSnap.exists) {
+            await wsRef.set({ archivedFromAdmin: false }, { merge: true });
+          }
+
+          await db
+            .collection("organizations")
+            .doc(uid)
+            .set(
+              {
+                id: uid,
+                ownerUid: uid,
+                ownerEmail: String(userData.email ?? ""),
+                name,
+                plan,
+                planId,
+                status: "Active",
+                seatLimit: quotas.seatLimit,
+                metaAccountLimit: quotas.metaAccountLimit,
+                clientLimit: quotas.clientLimit,
+                renewalDate: addDaysIso(30),
+                billingProvider: "Manual",
+                updatedAtIso: nowIso,
+              },
+              { merge: true }
+            );
+
+          await syncWorkspacePlanAndName({ ownerUid: uid, planId, organizationName: name });
+          await writePlatformLog({
+            actorUid: caller.uid,
+            actor: actorLabel,
+            organization: name,
+            event: `Restored organization workspace "${name}" (${uid})`,
+            category: "admin",
+            severity: "Info",
+          });
+
+          res.status(200).json({ ok: true, id: uid });
           return;
         }
 
@@ -1550,6 +2105,69 @@ export const platformAdmin = onRequest(
             severity: status === "Paid" ? "Info" : "Warning",
           });
           res.status(200).json({ ok: true });
+          return;
+        }
+
+        if (action === "restore_organization") {
+          const uid = String(body.uid ?? "").trim();
+          if (!uid) {
+            res.status(400).json({ error: "uid is required" });
+            return;
+          }
+          const wsRef = db.collection("workspaces").doc(uid);
+          const wsSnap = await wsRef.get();
+          const wsData = (wsSnap.data() ?? {}) as WorkspaceDocData;
+          const userSnap = await db.collection("users").doc(uid).get();
+          const userData = userSnap.data() ?? {};
+          const name = String(
+            body.name ||
+              wsData.selectedAgency ||
+              wsData.state?.selectedAgency ||
+              userData.organization ||
+              `Workspace ${uid.slice(0, 6)}`
+          ).trim();
+          const plan = (String(body.plan ?? "Agency Suite") as SubscriptionTierLabel);
+          const planId = tierToPlanId(plan);
+          const quotas = defaultQuotasForPlan(planId);
+          const nowIso = new Date().toISOString();
+
+          if (wsSnap.exists) {
+            await wsRef.set({ archivedFromAdmin: false }, { merge: true });
+          }
+
+          await db
+            .collection("organizations")
+            .doc(uid)
+            .set(
+              {
+                id: uid,
+                ownerUid: uid,
+                ownerEmail: String(userData.email ?? ""),
+                name,
+                plan,
+                planId,
+                status: "Active",
+                seatLimit: quotas.seatLimit,
+                metaAccountLimit: quotas.metaAccountLimit,
+                clientLimit: quotas.clientLimit,
+                renewalDate: addDaysIso(30),
+                billingProvider: "Manual",
+                updatedAtIso: nowIso,
+              },
+              { merge: true }
+            );
+
+          await syncWorkspacePlanAndName({ ownerUid: uid, planId, organizationName: name });
+          await writePlatformLog({
+            actorUid: caller.uid,
+            actor: actorLabel,
+            organization: name,
+            event: `Restored organization workspace "${name}" (${uid})`,
+            category: "admin",
+            severity: "Info",
+          });
+
+          res.status(200).json({ ok: true, id: uid });
           return;
         }
 
@@ -1678,9 +2296,16 @@ export const telemetryIngest = onRequest(
 
       const batch = db.batch();
       const nowMs = Date.now();
+      const rollupByDay = new Map<string, { calls: number; errors: number }>();
       for (const ev of rawEvents) {
         const ref = db.collection("metaApiUsageEvents").doc();
         const tsMs = typeof ev.timestampMs === "number" && ev.timestampMs > 0 ? ev.timestampMs : nowMs;
+        const dayKey = new Date(tsMs).toISOString().slice(0, 10);
+        const dayAcc = rollupByDay.get(dayKey) ?? { calls: 0, errors: 0 };
+        dayAcc.calls += 1;
+        if (ev.isError) dayAcc.errors += 1;
+        rollupByDay.set(dayKey, dayAcc);
+
         batch.set(ref, {
           uid: user.uid,
           email: user.email ?? "",
@@ -1699,7 +2324,12 @@ export const telemetryIngest = onRequest(
           createdAt: FieldValue.serverTimestamp(),
         });
       }
-      await batch.commit();
+      await Promise.all([
+        batch.commit(),
+        ...Array.from(rollupByDay.entries()).map(([dayKey, counts]) =>
+          incrementDailyApiRollup({ dayKey, calls: counts.calls, errors: counts.errors })
+        ),
+      ]);
 
       const serverErrors = rawEvents.filter(
         (e) => e.isError && (Number(e.statusCode ?? 0) >= 500 || Number(e.statusCode ?? 0) === 429)
@@ -1791,18 +2421,65 @@ export const billingWebhook = onRequest(
           ?.entity ??
         {}) as Record<string, unknown>;
       const metadata = (dataObj.metadata ?? dataObj.notes ?? {}) as Record<string, unknown>;
-      const orgId = String(metadata.organizationId ?? metadata.ownerUid ?? "").trim();
-      const tierRaw = String(metadata.tier ?? metadata.planId ?? "Agency Suite");
-      const planId = tierToPlanId(tierRaw);
-      const tier = planIdToTier(planId);
+      const externalSubId = String(dataObj.subscription ?? dataObj.id ?? "").trim();
+      const externalCustomerId = String(dataObj.customer ?? "").trim();
+
+      let orgId = String(metadata.organizationId ?? metadata.ownerUid ?? "").trim();
+      let existingOrgData: OrgDocData | null = null;
+
+      if (!orgId && externalSubId) {
+        const subSnap = await db
+          .collection("organizations")
+          .where("externalSubId", "==", externalSubId)
+          .limit(1)
+          .get();
+        if (!subSnap.empty) {
+          orgId = subSnap.docs[0].id;
+          existingOrgData = subSnap.docs[0].data() as OrgDocData;
+        }
+      }
+      if (!orgId && externalCustomerId) {
+        const custSnap = await db
+          .collection("organizations")
+          .where("externalCustomerId", "==", externalCustomerId)
+          .limit(1)
+          .get();
+        if (!custSnap.empty) {
+          orgId = custSnap.docs[0].id;
+          existingOrgData = custSnap.docs[0].data() as OrgDocData;
+        }
+      }
 
       if (orgId) {
-        const nextStatus: SubscriptionStatusLabel =
-          eventType.includes("failed") || eventType.includes("halted")
+        if (!existingOrgData) {
+          const snap = await db.collection("organizations").doc(orgId).get();
+          if (snap.exists) existingOrgData = snap.data() as OrgDocData;
+        }
+
+        const lowerEvent = eventType.toLowerCase();
+        const isCanceled =
+          lowerEvent.includes("deleted") ||
+          lowerEvent.includes("canceled") ||
+          lowerEvent.includes("cancelled");
+        const isFailed = lowerEvent.includes("failed") || lowerEvent.includes("halted");
+
+        const tierRaw = isCanceled
+          ? "free"
+          : String(metadata.tier ?? metadata.planId ?? existingOrgData?.planId ?? "Agency Suite");
+        const planId = tierToPlanId(tierRaw);
+        const tier = planIdToTier(planId);
+        const quotas = defaultQuotasForPlan(planId);
+
+        const nextStatus: SubscriptionStatusLabel = isCanceled
+          ? "Canceled"
+          : isFailed
             ? "Past Due"
-            : eventType.includes("trial")
+            : lowerEvent.includes("trial")
               ? "Trialing"
               : "Active";
+
+        const resolvedOwnerUid = existingOrgData?.ownerUid || orgId;
+        const orgName = String(metadata.organizationName ?? existingOrgData?.name ?? orgId);
 
         await db
           .collection("organizations")
@@ -1810,18 +2487,24 @@ export const billingWebhook = onRequest(
           .set(
             {
               id: orgId,
+              ownerUid: resolvedOwnerUid,
+              name: orgName,
               plan: tier,
               planId,
               status: nextStatus,
               billingProvider: provider === "razorpay" ? "Razorpay" : "Stripe",
-              externalSubId: String(dataObj.id ?? ""),
+              ...(externalSubId ? { externalSubId } : {}),
+              ...(externalCustomerId ? { externalCustomerId } : {}),
+              seatLimit: quotas.seatLimit,
+              metaAccountLimit: quotas.metaAccountLimit,
+              clientLimit: quotas.clientLimit,
               renewalDate: addDaysIso(30),
               updatedAtIso: new Date().toISOString(),
             },
             { merge: true }
           );
 
-        await syncWorkspacePlanAndName({ ownerUid: orgId, planId });
+        await syncWorkspacePlanAndName({ ownerUid: resolvedOwnerUid, planId });
 
         const amountMinor = Number(dataObj.amount_paid ?? dataObj.amount ?? 0);
         if (amountMinor > 0) {
@@ -1829,8 +2512,8 @@ export const billingWebhook = onRequest(
           await db.collection("platformInvoices").doc(invId).set({
             invoiceNumber: invId,
             organizationId: orgId,
-            ownerUid: orgId,
-            organizationName: String(metadata.organizationName ?? orgId),
+            ownerUid: resolvedOwnerUid,
+            organizationName: orgName,
             tier,
             amountInr: Math.round(amountMinor / 100),
             status: nextStatus === "Past Due" ? "Failed" : "Paid",
@@ -1843,16 +2526,147 @@ export const billingWebhook = onRequest(
 
         await writePlatformLog({
           actor: `${provider}-webhook`,
-          organization: String(metadata.organizationName ?? orgId),
+          organization: orgName,
           event: `Processed billing webhook "${eventType}" -> ${tier} (${nextStatus})`,
           category: "billing",
-          severity: nextStatus === "Past Due" ? "Warning" : "Info",
+          severity: isCanceled || isFailed ? "Warning" : "Info",
         });
       }
 
       res.status(200).json({ received: true });
     } catch (err) {
       sendHttpError(res, err);
+    }
+  }
+);
+
+export const tenantBilling = onRequest(
+  {
+    region: "us-central1",
+    cors: true,
+    maxInstances: 10,
+    timeoutSeconds: 30,
+  },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method not allowed" });
+      return;
+    }
+
+    try {
+      const user = await verifyAuthenticatedUser(req);
+      const db = getAdminDb();
+      const body = (req.body ?? {}) as { planId?: string };
+      const planId = tierToPlanId(body.planId);
+      const plan = planIdToTier(planId);
+      const quotas = defaultQuotasForPlan(planId);
+
+      const orgRef = db.collection("organizations").doc(user.uid);
+      const existingSnap = await orgRef.get();
+      const existing = (existingSnap.data() ?? {}) as OrgDocData;
+
+      if (existing.status === "Suspended") {
+        res.status(403).json({ error: "Organization workspace is suspended." });
+        return;
+      }
+
+      const wsSnap = await db.collection("workspaces").doc(user.uid).get();
+      const wsAgency = String(
+        (wsSnap.data() as WorkspaceDocData | undefined)?.selectedAgency ??
+          (wsSnap.data() as WorkspaceDocData | undefined)?.state?.selectedAgency ??
+          "AdPilot Workspace"
+      );
+
+      await orgRef.set(
+        {
+          id: user.uid,
+          ownerUid: user.uid,
+          ownerEmail: user.email ?? existing.ownerEmail ?? "",
+          name: existing.name || wsAgency,
+          plan,
+          planId,
+          status: existing.status ?? "Active",
+          seatLimit: quotas.seatLimit,
+          metaAccountLimit: quotas.metaAccountLimit,
+          clientLimit: quotas.clientLimit,
+          renewalDate: existing.renewalDate ?? addDaysIso(30),
+          billingProvider: existing.billingProvider ?? "Manual",
+          updatedAtIso: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+
+      await syncWorkspacePlanAndName({ ownerUid: user.uid, planId });
+      await writePlatformLog({
+        actorUid: user.uid,
+        actor: user.email ?? user.uid,
+        organization: existing.name || wsAgency,
+        event: `Workspace self-switched plan to ${plan}`,
+        category: "billing",
+        severity: "Info",
+      });
+
+      res.status(200).json({
+        ok: true,
+        planId,
+        plan,
+        seatLimit: quotas.seatLimit,
+        metaAccountLimit: quotas.metaAccountLimit,
+        clientLimit: quotas.clientLimit,
+      });
+    } catch (err) {
+      sendHttpError(res, err);
+    }
+  }
+);
+
+export const platformMaintenance = onSchedule(
+  {
+    schedule: "every 24 hours",
+    region: "us-central1",
+    timeoutSeconds: 120,
+  },
+  async () => {
+    const db = getAdminDb();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const cutoff90d = Date.now() - 90 * 86_400_000;
+
+    // 1. Mark overdue subscriptions as Past Due
+    const orgsSnap = await db
+      .collection("organizations")
+      .where("status", "in", ["Active", "Trialing"])
+      .get();
+    for (const orgDoc of orgsSnap.docs) {
+      const data = orgDoc.data() as OrgDocData;
+      if (data.renewalDate && data.renewalDate < todayIso && data.billingProvider === "Manual") {
+        await orgDoc.ref.update({
+          status: "Past Due",
+          updatedAtIso: new Date().toISOString(),
+        });
+        await writePlatformLog({
+          actor: "platform-scheduler",
+          organization: data.name || orgDoc.id,
+          event: `Marked expired subscription (${data.renewalDate}) as Past Due`,
+          category: "billing",
+          severity: "Warning",
+        });
+      }
+    }
+
+    // 2. Prune raw telemetry & logs older than 90 days (rollups remain in platformDailyStats)
+    for (const colName of ["metaApiUsageEvents", "aiUsageEvents", "platformLogs"] as const) {
+      for (let i = 0; i < 5; i += 1) {
+        const oldSnap = await db
+          .collection(colName)
+          .where("timestampMs", "<", cutoff90d)
+          .limit(400)
+          .get();
+        if (oldSnap.empty) break;
+        const batch = db.batch();
+        for (const d of oldSnap.docs) batch.delete(d.ref);
+        await batch.commit();
+        if (oldSnap.size < 400) break;
+      }
     }
   }
 );

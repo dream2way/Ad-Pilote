@@ -2,16 +2,20 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Eye, Plus, RefreshCw, Search, Settings2, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Eye, Plus, RefreshCw, RotateCcw, Search, Settings2, Trash2 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import {
   createTenantOrganization,
   deleteTenantOrganization,
-  fetchTenantOrganizations,
+  fetchTenantOrganizationsDirectory,
+  inspectTenantWorkspace,
+  restoreTenantOrganization,
   updateTenantOrganization,
+  type ArchivedWorkspaceSummary,
   type SubscriptionStatus,
   type SubscriptionTier,
   type TenantOrganizationRecord,
+  type WorkspaceInspectorPayload,
 } from "@/lib/admin/client";
 import { formatINR } from "@/lib/format";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
@@ -24,6 +28,7 @@ const PAGE_SIZE = 10;
 export default function OrganizationManagementPage() {
   const { showToast } = useAdPilot();
   const [orgs, setOrgs] = useState<TenantOrganizationRecord[]>([]);
+  const [archivedWorkspaces, setArchivedWorkspaces] = useState<ArchivedWorkspaceSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [page, setPage] = useState(1);
@@ -38,9 +43,12 @@ export default function OrganizationManagementPage() {
   const [draftStatus, setDraftStatus] = useState<SubscriptionStatus>("Active");
   const [draftSeatLimit, setDraftSeatLimit] = useState(25);
   const [draftMetaLimit, setDraftMetaLimit] = useState(25);
+  const [draftClientLimit, setDraftClientLimit] = useState(25);
   const [confirmDeleteOrg, setConfirmDeleteOrg] = useState(false);
 
   const [drilldownOrg, setDrilldownOrg] = useState<TenantOrganizationRecord | null>(null);
+  const [inspectorData, setInspectorData] = useState<WorkspaceInspectorPayload | null>(null);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -48,6 +56,7 @@ export default function OrganizationManagementPage() {
   const [newPlan, setNewPlan] = useState<SubscriptionTier>("Agency Suite");
   const [newSeatLimit, setNewSeatLimit] = useState(25);
   const [newMetaLimit, setNewMetaLimit] = useState(25);
+  const [newClientLimit, setNewClientLimit] = useState(25);
 
   const tableTitleId = useId();
   const searchId = useId();
@@ -55,8 +64,9 @@ export default function OrganizationManagementPage() {
   const loadOrgs = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await fetchTenantOrganizations();
-      setOrgs(list);
+      const dir = await fetchTenantOrganizationsDirectory();
+      setOrgs(dir.organizations);
+      setArchivedWorkspaces(dir.archivedWorkspaces);
     } catch (err) {
       showToast(
         "Failed to load organizations",
@@ -72,8 +82,11 @@ export default function OrganizationManagementPage() {
     let cancelled = false;
     void (async () => {
       try {
-        const list = await fetchTenantOrganizations();
-        if (!cancelled) setOrgs(list);
+        const dir = await fetchTenantOrganizationsDirectory();
+        if (!cancelled) {
+          setOrgs(dir.organizations);
+          setArchivedWorkspaces(dir.archivedWorkspaces);
+        }
       } catch (err) {
         if (!cancelled) {
           showToast(
@@ -90,6 +103,55 @@ export default function OrganizationManagementPage() {
       cancelled = true;
     };
   }, [showToast]);
+
+  const openDrilldown = async (org: TenantOrganizationRecord) => {
+    setDrilldownOrg(org);
+    setInspectorData(null);
+    setInspectorLoading(true);
+    try {
+      const payload = await inspectTenantWorkspace(org.ownerUid || org.id);
+      setInspectorData(payload);
+    } catch {
+      setInspectorData(null);
+    } finally {
+      setInspectorLoading(false);
+    }
+  };
+
+  const handleRestoreOrg = async (ws: ArchivedWorkspaceSummary) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await restoreTenantOrganization({ uid: ws.uid, name: ws.name });
+      await loadOrgs();
+      showToast("Organization restored", `${ws.name} workspace is active again.`);
+    } catch (err) {
+      showToast(
+        "Restore failed",
+        err instanceof Error ? err.message : "Unable to restore organization",
+        "warning"
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportOrgJson = () => {
+    if (!drilldownOrg) return;
+    const blob = new Blob(
+      [JSON.stringify({ organization: drilldownOrg, inspector: inspectorData }, null, 2)],
+      { type: "application/json;charset=utf-8;" }
+    );
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", `${drilldownOrg.id}-snapshot.json`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast("Tenant snapshot exported", `${drilldownOrg.name} JSON downloaded.`);
+  };
 
   const filteredOrgs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -117,6 +179,7 @@ export default function OrganizationManagementPage() {
     setDraftStatus(org.status);
     setDraftSeatLimit(org.seatLimit);
     setDraftMetaLimit(org.metaAccountLimit);
+    setDraftClientLimit(org.clientLimit ?? 25);
     setConfirmDeleteOrg(false);
   };
 
@@ -152,6 +215,7 @@ export default function OrganizationManagementPage() {
         status: draftStatus,
         seatLimit: Math.max(1, Number(draftSeatLimit)),
         metaAccountLimit: Math.max(1, Number(draftMetaLimit)),
+        clientLimit: Math.max(1, Number(draftClientLimit)),
       });
       await loadOrgs();
       showToast("Organization updated", `${draftName} saved (${draftPlan} · ${draftStatus}).`);
@@ -178,6 +242,7 @@ export default function OrganizationManagementPage() {
         plan: newPlan,
         seatLimit: Math.max(1, Number(newSeatLimit)),
         metaAccountLimit: Math.max(1, Number(newMetaLimit)),
+        clientLimit: Math.max(1, Number(newClientLimit)),
         status: "Active",
       });
       await loadOrgs();
@@ -293,6 +358,7 @@ export default function OrganizationManagementPage() {
             <option value="Trialing">Trialing</option>
             <option value="Past Due">Past Due</option>
             <option value="Suspended">Suspended</option>
+            <option value="Canceled">Canceled</option>
           </select>
         </div>
       </search>
@@ -313,7 +379,7 @@ export default function OrganizationManagementPage() {
               <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:text-slate-400">
                 <th className="px-5 py-3">Organization</th>
                 <th className="px-3 py-3">Plan</th>
-                <th className="px-3 py-3">Clients</th>
+                <th className="px-3 py-3">Clients / Quota</th>
                 <th className="px-3 py-3">Seats Used / Quota</th>
                 <th className="px-3 py-3">Meta Accounts / Quota</th>
                 <th className="px-3 py-3">Status</th>
@@ -342,7 +408,7 @@ export default function OrganizationManagementPage() {
                     <StatusBadge label={org.plan} />
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
-                    {org.clientsCount}
+                    {org.clientsCount} / {org.clientLimit ?? 25}
                   </td>
                   <td className="px-3 py-3.5 tabular-nums text-slate-700 dark:text-slate-300">
                     {org.usersCount} / {org.seatLimit}
@@ -357,7 +423,7 @@ export default function OrganizationManagementPage() {
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setDrilldownOrg(org)}
+                        onClick={() => void openDrilldown(org)}
                         className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         <Eye className="h-3.5 w-3.5" />
@@ -386,6 +452,45 @@ export default function OrganizationManagementPage() {
           onPageChange={setPage}
         />
       </div>
+
+      {archivedWorkspaces.length > 0 ? (
+        <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-5 dark:border-amber-900/50 dark:bg-amber-950/20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Archived Workspaces ({archivedWorkspaces.length})
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Workspaces removed from active directory can be restored with one click.
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {archivedWorkspaces.map((ws) => (
+              <div
+                key={ws.uid}
+                className="flex items-center justify-between gap-3 rounded-lg border border-amber-200/80 bg-white px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-slate-900 dark:text-white">
+                    {ws.name}
+                  </div>
+                  <div className="truncate font-mono text-[10px] text-slate-500">{ws.uid}</div>
+                </div>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleRestoreOrg(ws)}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#1456db] hover:bg-blue-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Restore</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {/* Create Organization Dialog */}
       <AdminModal
@@ -448,12 +553,15 @@ export default function OrganizationManagementPage() {
                 if (next === "Starter Tier") {
                   setNewSeatLimit(2);
                   setNewMetaLimit(1);
+                  setNewClientLimit(1);
                 } else if (next === "Pro Tier") {
                   setNewSeatLimit(10);
                   setNewMetaLimit(5);
+                  setNewClientLimit(5);
                 } else {
                   setNewSeatLimit(25);
                   setNewMetaLimit(25);
+                  setNewClientLimit(25);
                 }
               }}
               className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
@@ -464,7 +572,7 @@ export default function OrganizationManagementPage() {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <label
                 htmlFor="org-create-seats"
@@ -486,7 +594,7 @@ export default function OrganizationManagementPage() {
                 htmlFor="org-create-meta"
                 className="mb-1 block font-semibold text-slate-700 dark:text-slate-300"
               >
-                Meta Account Quota
+                Meta Quota
               </label>
               <input
                 id="org-create-meta"
@@ -494,6 +602,22 @@ export default function OrganizationManagementPage() {
                 min={1}
                 value={newMetaLimit}
                 onChange={(e) => setNewMetaLimit(Number(e.target.value))}
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="org-create-clients"
+                className="mb-1 block font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Client Quota
+              </label>
+              <input
+                id="org-create-clients"
+                type="number"
+                min={1}
+                value={newClientLimit}
+                onChange={(e) => setNewClientLimit(Number(e.target.value))}
                 className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               />
             </div>
@@ -579,17 +703,18 @@ export default function OrganizationManagementPage() {
                   <option value="Trialing">Trialing</option>
                   <option value="Past Due">Past Due</option>
                   <option value="Suspended">Suspended</option>
+                  <option value="Canceled">Canceled</option>
                 </select>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div>
                 <label
                   htmlFor="org-edit-seats"
                   className="mb-1 block font-semibold text-slate-700 dark:text-slate-300"
                 >
-                  Seat Limit ({editing.usersCount} used)
+                  Seats ({editing.usersCount} used)
                 </label>
                 <input
                   id="org-edit-seats"
@@ -605,7 +730,7 @@ export default function OrganizationManagementPage() {
                   htmlFor="org-edit-meta"
                   className="mb-1 block font-semibold text-slate-700 dark:text-slate-300"
                 >
-                  Meta Account Quota ({editing.metaAccountsCount} used)
+                  Meta ({editing.metaAccountsCount} used)
                 </label>
                 <input
                   id="org-edit-meta"
@@ -613,6 +738,22 @@ export default function OrganizationManagementPage() {
                   min={1}
                   value={draftMetaLimit}
                   onChange={(e) => setDraftMetaLimit(Number(e.target.value))}
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="org-edit-clients"
+                  className="mb-1 block font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Clients ({editing.clientsCount} used)
+                </label>
+                <input
+                  id="org-edit-clients"
+                  type="number"
+                  min={1}
+                  value={draftClientLimit}
+                  onChange={(e) => setDraftClientLimit(Number(e.target.value))}
                   className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 />
               </div>
@@ -862,8 +1003,48 @@ export default function OrganizationManagementPage() {
               )}
             </div>
 
+            <div>
+              <h3 className="mb-2 font-semibold text-slate-800 dark:text-slate-200">
+                Automation Rules &amp; Audit Activity
+              </h3>
+              {inspectorLoading ? (
+                <p className="rounded-lg border border-dashed border-slate-200 p-3 text-slate-500 dark:border-slate-800">
+                  Loading workspace inspector telemetry...
+                </p>
+              ) : inspectorData ? (
+                <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+                  <div className="flex flex-wrap gap-3 text-[11px] text-slate-600 dark:text-slate-300">
+                    <span>Rules: <strong>{inspectorData.counts.automationRules}</strong></span>
+                    <span>Updated: <strong>{inspectorData.updatedAt ? inspectorData.updatedAt.slice(0, 10) : "—"}</strong></span>
+                  </div>
+                  {inspectorData.recentSecurityLogs.length > 0 ? (
+                    <ul className="max-h-28 space-y-1 overflow-y-auto border-t border-slate-100 pt-2 text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
+                      {inspectorData.recentSecurityLogs.slice(0, 5).map((l, idx) => (
+                        <li key={l.id ?? idx} className="truncate">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">{l.actor || "User"}:</span>{" "}
+                          {l.event}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-slate-200 p-3 text-slate-500 dark:border-slate-800">
+                  No extended workspace telemetry available.
+                </p>
+              )}
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportOrgJson}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Export JSON</span>
+                </button>
                 <Link
                   href="/admin/subscriptions"
                   className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"

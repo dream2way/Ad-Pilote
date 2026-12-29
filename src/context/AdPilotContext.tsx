@@ -1,10 +1,11 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { getFirebaseServices, isFirebaseConfigured } from "@/lib/firebase/config";
 import { useAuth } from "@/context/AuthContext";
 import { recordAutomatedAuditRun } from "@/lib/telemetry/client";
+import { evaluateAutomationRules } from "@/lib/automation/engine";
 import type { PlatformInvoiceRecord } from "@/lib/admin/client";
 import {
   buildLocalCampaignBlueprint,
@@ -104,6 +105,9 @@ export interface WorkspacePreferences {
   currency: string;
   timezone: string;
   defaultSafetyMode: string;
+  gstin?: string;
+  billingEmail?: string;
+  paymentMethodLabel?: string;
 }
 
 export interface NotificationPreferenceItem {
@@ -119,9 +123,27 @@ export interface OrganizationQuotaInfo {
   status: string;
   seatLimit: number;
   metaAccountLimit: number;
+  clientLimit: number;
   plan: string;
   planId: SubscriptionPlanId;
   name?: string;
+}
+
+function getDefaultPlanQuotas(planId?: SubscriptionPlanId): {
+  seatLimit: number;
+  metaAccountLimit: number;
+  clientLimit: number;
+  plan: string;
+} {
+  switch (planId) {
+    case "free":
+      return { seatLimit: 2, metaAccountLimit: 1, clientLimit: 1, plan: "Starter Tier" };
+    case "pro":
+      return { seatLimit: 10, metaAccountLimit: 5, clientLimit: 5, plan: "Pro Tier" };
+    case "agency":
+    default:
+      return { seatLimit: 25, metaAccountLimit: 25, clientLimit: 25, plan: "Agency Suite" };
+  }
 }
 
 interface PersistedState {
@@ -443,7 +465,7 @@ interface AdPilotContextValue extends PersistedState {
   pendingApprovalsCount: number;
 
   // Mutations
-  addClient: (client: Omit<Client, "id" | "activeSince" | "adAccountsCount" | "totalSpend" | "totalLeads" | "blendedCpl" | "roas" | "status">) => Client;
+  addClient: (client: Omit<Client, "id" | "activeSince" | "adAccountsCount" | "totalSpend" | "totalLeads" | "blendedCpl" | "roas" | "status">) => Client | null;
   updateClient: (
     clientId: string,
     patch: Partial<
@@ -513,6 +535,7 @@ interface AdPilotContextValue extends PersistedState {
   refreshRecommendations: () => void;
   applyBudgetAllocation: (monthlyBudget: number, priority: string) => void;
   toggleRuleStatus: (id: string) => void;
+  runAutomationEvaluation: () => { matched: number; approvalsQueued: number; autoExecuted: number };
   addAutomationRule: (rule: Omit<AutomationRule, "id" | "executions" | "status" | "nodes">) => AutomationRule;
   updateRuleNodes: (id: string, nodes: WorkflowNode[], enable?: boolean) => void;
   approvePendingAction: (id: string) => void;
@@ -555,7 +578,7 @@ interface AdPilotContextValue extends PersistedState {
   addGeneratedReport: (input: Omit<GeneratedReport, "id" | "generatedAt">) => GeneratedReport;
   addScheduledReport: (input: Omit<ScheduledReport, "id" | "status">) => ScheduledReport;
   toggleScheduledReportStatus: (id: string) => void;
-  sendReportEmail: (reportTitle: string, recipientEmail: string) => void;
+  sendReportEmail: (reportTitle: string, recipientEmail: string) => Promise<void> | void;
 }
 
 const AdPilotContext = createContext<AdPilotContextValue | null>(null);
@@ -608,6 +631,17 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const getAuditActor = () =>
+    user?.email || user?.displayName || selectedAgency || "Workspace Owner";
+  const getAuditTimestamp = () =>
+    new Date().toLocaleString("en-IN", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  const getAuditIp = () => (user?.uid ? `uid:${user.uid.slice(0, 8)}` : "local");
+
   const setSelectedAgency = (agency: string) => {
     setState((prev) => ({
       ...prev,
@@ -619,6 +653,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       workspacePreferences: {
+        ...(prev.workspacePreferences ?? {}),
         currency: prev.workspacePreferences?.currency ?? "INR (₹) — Indian Rupee",
         timezone: prev.workspacePreferences?.timezone ?? "Asia/Kolkata (IST +05:30)",
         defaultSafetyMode:
@@ -640,6 +675,38 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       subscriptionPlan: plan,
     }));
+    const defaults = getDefaultPlanQuotas(plan);
+    setOrganizationQuota((prev) =>
+      prev
+        ? {
+            ...prev,
+            planId: plan,
+            plan: defaults.plan,
+            seatLimit: defaults.seatLimit,
+            metaAccountLimit: defaults.metaAccountLimit,
+            clientLimit: defaults.clientLimit,
+          }
+        : prev
+    );
+    if (firebaseConfigured && user) {
+      void (async () => {
+        try {
+          const idToken = await user.getIdToken();
+          const endpoint =
+            process.env.NEXT_PUBLIC_TENANT_BILLING_URL?.trim() || "/api/tenant-billing";
+          await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ planId: plan }),
+          });
+        } catch {
+          // Non-blocking fallback
+        }
+      })();
+    }
   };
 
   const [clientSelection, setClientSelection] = useState<{ uid: string | null; id: string } | null>(
@@ -749,6 +816,34 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     const services = getFirebaseServices();
     if (!services) return;
 
+    let unsubOrg: (() => void) | null = null;
+    let unsubOrgEmail: (() => void) | null = null;
+
+    const applyOrgSnapshotData = (orgData: Partial<OrganizationQuotaInfo>) => {
+      const nextPlanId: SubscriptionPlanId =
+        orgData.planId === "free" || orgData.planId === "pro" || orgData.planId === "agency"
+          ? orgData.planId
+          : "agency";
+      const defaults = getDefaultPlanQuotas(nextPlanId);
+      setOrganizationQuota({
+        status: orgData.status ?? "Active",
+        seatLimit: typeof orgData.seatLimit === "number" ? orgData.seatLimit : defaults.seatLimit,
+        metaAccountLimit:
+          typeof orgData.metaAccountLimit === "number"
+            ? orgData.metaAccountLimit
+            : defaults.metaAccountLimit,
+        clientLimit:
+          typeof orgData.clientLimit === "number" ? orgData.clientLimit : defaults.clientLimit,
+        plan: orgData.plan ?? defaults.plan,
+        planId: nextPlanId,
+        name: orgData.name,
+      });
+      if (clientState.subscriptionPlan !== nextPlanId) {
+        clientState = { ...clientState, subscriptionPlan: nextPlanId };
+        stateListeners.forEach((l) => l());
+      }
+    };
+
     void (async () => {
       try {
         const workspaceRef = doc(services.db, "workspaces", user.uid);
@@ -815,37 +910,43 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         }
         firestoreHydratedUidRef.current = user.uid;
 
-        // Hydrate organization quotas, suspension state, and invoices for this tenant
+        // Subscribe in real time to organization quotas, suspension status, and invoices
         try {
-          const [orgSnap, invSnap] = await Promise.all([
-            getDoc(doc(services.db, "organizations", user.uid)),
-            getDocs(
-              query(
-                collection(services.db, "platformInvoices"),
-                where("ownerUid", "==", user.uid)
-              )
-            ).catch(() => null),
-          ]);
-          if (!cancelled && orgSnap.exists()) {
-            const orgData = orgSnap.data() as Partial<OrganizationQuotaInfo>;
-            const nextPlanId: SubscriptionPlanId =
-              orgData.planId === "free" || orgData.planId === "pro" || orgData.planId === "agency"
-                ? orgData.planId
-                : "agency";
-            setOrganizationQuota({
-              status: orgData.status ?? "Active",
-              seatLimit: typeof orgData.seatLimit === "number" ? orgData.seatLimit : 25,
-              metaAccountLimit:
-                typeof orgData.metaAccountLimit === "number" ? orgData.metaAccountLimit : 25,
-              plan: orgData.plan ?? "Agency Suite",
-              planId: nextPlanId,
-              name: orgData.name,
-            });
-            if (clientState.subscriptionPlan !== nextPlanId) {
-              clientState = { ...clientState, subscriptionPlan: nextPlanId };
-              stateListeners.forEach((l) => l());
-            }
-          }
+          unsubOrg = onSnapshot(
+            doc(services.db, "organizations", user.uid),
+            (orgSnap) => {
+              if (cancelled) return;
+              if (orgSnap.exists()) {
+                applyOrgSnapshotData(orgSnap.data() as Partial<OrganizationQuotaInfo>);
+                if (unsubOrgEmail) {
+                  unsubOrgEmail();
+                  unsubOrgEmail = null;
+                }
+              } else if (user.email && !unsubOrgEmail) {
+                unsubOrgEmail = onSnapshot(
+                  query(
+                    collection(services.db, "organizations"),
+                    where("ownerEmail", "==", user.email.toLowerCase())
+                  ),
+                  (emailSnap) => {
+                    if (cancelled || emailSnap.empty) return;
+                    applyOrgSnapshotData(
+                      emailSnap.docs[0].data() as Partial<OrganizationQuotaInfo>
+                    );
+                  },
+                  () => undefined
+                );
+              }
+            },
+            () => undefined
+          );
+
+          const invSnap = await getDocs(
+            query(
+              collection(services.db, "platformInvoices"),
+              where("ownerUid", "==", user.uid)
+            )
+          ).catch(() => null);
           if (!cancelled && invSnap) {
             const invList = invSnap.docs
               .map((d) => ({
@@ -866,8 +967,26 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       cancelled = true;
+      if (unsubOrg) unsubOrg();
+      if (unsubOrgEmail) unsubOrgEmail();
     };
   }, [user, firebaseConfigured]);
+
+  const effectiveQuota = useMemo<OrganizationQuotaInfo | null>(() => {
+    if (organizationQuota) return organizationQuota;
+    if (!firebaseConfigured || !user) return null;
+    const planId = state.subscriptionPlan ?? "agency";
+    const defaults = getDefaultPlanQuotas(planId);
+    return {
+      status: "Active",
+      seatLimit: defaults.seatLimit,
+      metaAccountLimit: defaults.metaAccountLimit,
+      clientLimit: defaults.clientLimit,
+      plan: defaults.plan,
+      planId,
+      name: state.selectedAgency,
+    };
+  }, [organizationQuota, firebaseConfigured, user, state.subscriptionPlan, state.selectedAgency]);
 
   const setState = (
     updater: (prev: PersistedState) => PersistedState,
@@ -895,17 +1014,27 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   );
   const setDateRange = (label: string) => {
     const lower = label.toLowerCase();
-    const preset: DateRangeSelection["preset"] = lower.includes("7")
-      ? "last_7d"
-      : lower.includes("14")
-        ? "last_14d"
-        : lower.includes("90")
-          ? "last_90d"
-          : lower.includes("this month")
-            ? "this_month"
-            : lower.includes("last month")
-              ? "last_month"
-              : "last_30d";
+    const preset: DateRangeSelection["preset"] = lower.includes("today")
+      ? "today"
+      : lower.includes("yesterday")
+        ? "yesterday"
+        : lower.includes("7")
+          ? "last_7d"
+          : lower.includes("14")
+            ? "last_14d"
+            : lower.includes("90")
+              ? "last_90d"
+              : lower.includes("this month")
+                ? "this_month"
+                : lower.includes("last month")
+                  ? "last_month"
+                  : lower.includes("this year")
+                    ? "this_year"
+                    : lower.includes("last year")
+                      ? "last_year"
+                      : lower.includes("custom")
+                        ? "custom"
+                        : "last_30d";
     setDateRangeSelection({ preset });
   };
   const [activeSyncCount, setActiveSyncCount] = useState(0);
@@ -1145,6 +1274,15 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addClient: AdPilotContextValue["addClient"] = (input) => {
+    const activeClientsCount = state.clients.filter((c) => !c.hidden).length;
+    if (effectiveQuota && activeClientsCount >= effectiveQuota.clientLimit) {
+      showToast(
+        "Client workspace quota reached",
+        `Your ${effectiveQuota.plan} plan allows up to ${effectiveQuota.clientLimit} client workspace(s). Upgrade your plan or contact support.`,
+        "warning"
+      );
+      return null;
+    }
     const id = input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + Math.floor(Math.random() * 100);
     const created: Client = {
       ...input,
@@ -1181,9 +1319,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Created isolated client workspace: ${created.name} (${created.id})`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1281,9 +1419,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `${nextHidden ? "Hid" : "Unhid"} client workspace: ${target.name}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1320,9 +1458,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Deleted client workspace: ${target.name} (${clientId})`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Warning",
         },
         ...prev.securityLogs,
@@ -1466,9 +1604,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                 {
                   id: `sec-${Date.now()}`,
                   timestamp: "Just now",
-                  actor: "Workspace User",
+                  actor: getAuditActor(),
                   event: `Synced ${synced.campaigns.length} campaigns, ${synced.adSets.length} ad sets, ${synced.ads.length} ads, ${synced.mediaAssets.length} media, ${synced.leads.length} leads for ${accountId}`,
-                  ipAddress: "—",
+                  ipAddress: getAuditIp(),
                   severity: "Info",
                 },
                 ...prev.securityLogs,
@@ -1531,9 +1669,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Manual insights sync triggered for ${accountId}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1689,9 +1827,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Re-authorized Meta OAuth permissions for ${accountId}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1710,9 +1848,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Disconnected Meta OAuth token for ${accountId}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Warning",
         },
         ...prev.securityLogs,
@@ -1737,9 +1875,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `${nextHidden ? "Hid" : "Unhid"} Meta ad account: ${target.name} (${accountId})`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1789,9 +1927,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           {
             id: `sec-${Date.now()}`,
             timestamp: "Just now",
-            actor: "Workspace User",
+            actor: getAuditActor(),
             event: `Deleted Meta ad account: ${target.name} (${accountId})`,
-            ipAddress: "—",
+            ipAddress: getAuditIp(),
             severity: "Warning",
           },
           ...prev.securityLogs,
@@ -1813,10 +1951,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     clientId,
   }) => {
     const activeAccountsCount = state.adAccounts.filter((a) => !a.hidden).length;
-    if (organizationQuota && activeAccountsCount >= organizationQuota.metaAccountLimit) {
+    if (effectiveQuota && activeAccountsCount >= effectiveQuota.metaAccountLimit) {
       showToast(
         "Meta account quota reached",
-        `Your ${organizationQuota.plan} plan allows up to ${organizationQuota.metaAccountLimit} Meta ad account(s). Contact your administrator to upgrade.`,
+        `Your ${effectiveQuota.plan} plan allows up to ${effectiveQuota.metaAccountLimit} Meta ad account(s). Contact your administrator to upgrade.`,
         "warning"
       );
       return;
@@ -1870,9 +2008,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Authorized Meta Ad Account ${newAccount.name} (${newId}) for ${resolvedClientName}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -1926,9 +2064,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: "Cleared saved Meta Access Token from workspace",
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Warning",
         },
         ...prev.securityLogs,
@@ -1949,12 +2087,12 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     const activeAccountsCount = state.adAccounts.filter((a) => !a.hidden).length;
     if (
       !alreadyConnected &&
-      organizationQuota &&
-      activeAccountsCount >= organizationQuota.metaAccountLimit
+      effectiveQuota &&
+      activeAccountsCount >= effectiveQuota.metaAccountLimit
     ) {
       showToast(
         "Meta account quota reached",
-        `Your ${organizationQuota.plan} plan allows up to ${organizationQuota.metaAccountLimit} Meta ad account(s).`,
+        `Your ${effectiveQuota.plan} plan allows up to ${effectiveQuota.metaAccountLimit} Meta ad account(s).`,
         "warning"
       );
       return;
@@ -2094,9 +2232,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           {
             id: `sec-${Date.now()}`,
             timestamp: "Just now",
-            actor: "Workspace User",
+            actor: getAuditActor(),
             event: `Connected Meta Ad Account ${newAccount.name} (${newAccount.id}): ${synced.campaigns.length} campaigns, ${synced.adSets.length} ad sets, ${synced.ads.length} ads, ${synced.mediaAssets.length} media, ${synced.leads.length} leads`,
-            ipAddress: "—",
+            ipAddress: getAuditIp(),
             severity: "Info",
           },
           ...prev.securityLogs,
@@ -2184,9 +2322,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Updated campaign ${patch.name ?? existing?.name ?? id} (${id})`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2221,9 +2359,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Set campaign ${existing.name} (${id}) status to ${nextStatus}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2255,9 +2393,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Duplicated campaign ${source.name} as ${copy.id} (Draft)`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2283,9 +2421,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                 {
                   id: `sec-${Date.now()}`,
                   timestamp: "Just now",
-                  actor: "Workspace User",
+                  actor: getAuditActor(),
                   event: `Deleted campaign draft ${target.name} (${id})`,
-                  ipAddress: "—",
+                  ipAddress: getAuditIp(),
                   severity: "Info" as const,
                 },
                 ...prev.securityLogs,
@@ -2319,9 +2457,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Created ad set ${created.name} under ${created.campaignName}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2360,9 +2498,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Updated ad set ${patch.name ?? existing?.name ?? id}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2397,9 +2535,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Set ad set ${existing.name} status to ${nextStatus}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2426,9 +2564,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Created advertisement ${created.name} for ${created.clientName}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2467,9 +2605,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Updated creative copy for ${patch.name ?? existing?.name ?? id}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2504,9 +2642,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Set advertisement ${existing.name} status to ${nextStatus}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2528,9 +2666,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Uploaded creative asset ${created.filename} (${created.type}) for ${created.clientName}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2550,9 +2688,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Deleted media asset ${existing.filename} from ${existing.clientName}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Warning",
         },
         ...prev.securityLogs,
@@ -2625,9 +2763,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Applied AI recommendation: ${rec?.title ?? id}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2647,9 +2785,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Dismissed AI recommendation: ${rec?.title ?? id}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2682,15 +2820,53 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
   };
 
   const applyBudgetAllocation = (monthlyBudget: number, priority: string) => {
+    const scope = (filteredCampaigns.length > 0 ? filteredCampaigns : state.campaigns).filter(
+      (c) => c.status !== "Draft"
+    );
+    const totalDailyTarget = Math.max(100, Math.round(monthlyBudget / 30));
+
+    let updatedCount = 0;
+    const updatedBudgets = new Map<string, number>();
+
+    if (scope.length > 0) {
+      const weights = scope.map((c) => {
+        if (priority.toLowerCase().includes("roas")) {
+          return Math.max(0.5, c.roas || 1);
+        }
+        if (priority.toLowerCase().includes("cpl")) {
+          return c.cpl > 0 ? Math.max(0.5, 1000 / c.cpl) : 1;
+        }
+        return Math.max(1, c.results || 1);
+      });
+      const weightSum = weights.reduce((s, w) => s + w, 0) || scope.length;
+
+      scope.forEach((c, idx) => {
+        const share = weights[idx] / weightSum;
+        const targetDaily = Math.max(100, Math.round(totalDailyTarget * share));
+        if (targetDaily !== c.dailyBudget) {
+          executeCampaignAiAction(c.id, "update_budget", targetDaily);
+          updatedBudgets.set(c.id, targetDaily);
+          updatedCount += 1;
+        }
+      });
+    }
+
     setState((prev) => ({
       ...prev,
+      campaigns:
+        updatedBudgets.size > 0
+          ? prev.campaigns.map((c) => {
+              const nextDaily = updatedBudgets.get(c.id);
+              return nextDaily ? { ...c, dailyBudget: nextDaily } : c;
+            })
+          : prev.campaigns,
       securityLogs: [
         {
           id: `sec-${Date.now()}`,
-          timestamp: "Just now",
-          actor: "Workspace User",
-          event: `Applied AI Budget Planner split (${formatINR(monthlyBudget)}/mo · ${priority})`,
-          ipAddress: "—",
+          timestamp: getAuditTimestamp(),
+          actor: getAuditActor(),
+          event: `Applied AI Budget Planner (${formatINR(monthlyBudget)}/mo · ${priority}) across ${updatedCount} campaign(s)`,
+          ipAddress: user?.uid ? `uid:${user.uid.slice(0, 8)}` : "local",
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2698,8 +2874,111 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     }));
     showToast(
       "Budget allocation applied",
-      `Simulated ${formatINR(monthlyBudget)}/mo split (${priority}).`
+      updatedCount > 0
+        ? `Updated daily budgets across ${updatedCount} campaign(s) for ${formatINR(monthlyBudget)}/mo (${priority}).`
+        : `All campaign budgets already match ${formatINR(monthlyBudget)}/mo (${priority}).`
     );
+  };
+
+  const runAutomationEvaluation = () => {
+    const scopeCampaigns = filteredCampaigns.length > 0 ? filteredCampaigns : state.campaigns;
+    const started = Date.now();
+    const res = evaluateAutomationRules(
+      state.automationRules,
+      scopeCampaigns,
+      state.pendingApprovals
+    );
+
+    const autoCampaignPatches = new Map<string, Partial<Campaign>>();
+    const autoExecutionLogs: AutomationExecutionLog[] = [];
+    const ruleIncrementCounts = new Map<string, number>();
+
+    for (const act of res.autoActions) {
+      const { patch } = executeCampaignAiAction(
+        act.campaignId,
+        act.actionType,
+        act.suggestedDailyBudget
+      );
+      if (patch) {
+        autoCampaignPatches.set(act.campaignId, patch);
+      }
+      ruleIncrementCounts.set(act.ruleId, (ruleIncrementCounts.get(act.ruleId) ?? 0) + 1);
+      autoExecutionLogs.push({
+        id: `log-auto-${Date.now()}-${autoExecutionLogs.length}`,
+        ruleName: act.ruleName,
+        triggerTime: new Date().toLocaleTimeString("en-US", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        targetCampaign: act.campaignName,
+        action: act.actionLabel,
+        approvalStatus: "Auto-Approved",
+        executionResult: "Success",
+        details: `${act.reason} (Execute guardrail applied)`,
+      });
+    }
+
+    for (const log of res.observeLogs) {
+      const matchedRule = state.automationRules.find((r) => r.name === log.ruleName);
+      if (matchedRule) {
+        ruleIncrementCounts.set(
+          matchedRule.id,
+          (ruleIncrementCounts.get(matchedRule.id) ?? 0) + 1
+        );
+      }
+    }
+
+    void recordAutomatedAuditRun(scopeCampaigns.length, Math.max(12, Date.now() - started));
+
+    setState((prev) => ({
+      ...prev,
+      campaigns:
+        autoCampaignPatches.size > 0
+          ? prev.campaigns.map((c) => {
+              const p = autoCampaignPatches.get(c.id);
+              return p ? { ...c, ...p } : c;
+            })
+          : prev.campaigns,
+      automationRules: prev.automationRules.map((r) => {
+        const inc = ruleIncrementCounts.get(r.id) ?? 0;
+        return inc > 0 ? { ...r, executions: r.executions + inc } : r;
+      }),
+      pendingApprovals: [...res.newApprovals, ...prev.pendingApprovals],
+      executionLogs: [
+        ...autoExecutionLogs,
+        ...res.pendingLogs,
+        ...res.observeLogs,
+        ...prev.executionLogs,
+      ].slice(0, 120),
+      notifications: [...res.notifications, ...prev.notifications].slice(0, 80),
+      securityLogs:
+        res.matchedRulesCount > 0
+          ? [
+              {
+                id: `sec-${Date.now()}`,
+                timestamp: getAuditTimestamp(),
+                actor: getAuditActor(),
+                event: `Evaluated automation rules: ${res.matchedRulesCount} triggered (${res.newApprovals.length} queued, ${res.autoActions.length} executed)`,
+                ipAddress: user?.uid ? `uid:${user.uid.slice(0, 8)}` : "local",
+                severity: res.autoActions.length > 0 ? "Warning" : "Info",
+              },
+              ...prev.securityLogs,
+            ]
+          : prev.securityLogs,
+    }));
+
+    showToast(
+      res.matchedRulesCount > 0 ? "Automation rules evaluated" : "No rule conditions triggered",
+      res.matchedRulesCount > 0
+        ? `${res.autoActions.length} executed, ${res.newApprovals.length} queued for approval, ${res.observeLogs.length} alert(s).`
+        : `Checked ${state.automationRules.filter((r) => r.status === "Active").length} active rule(s) against ${scopeCampaigns.length} campaign(s).`
+    );
+
+    return {
+      matched: res.matchedRulesCount,
+      approvalsQueued: res.newApprovals.length,
+      autoExecuted: res.autoActions.length,
+    };
   };
 
   const toggleRuleStatus = (id: string) => {
@@ -2715,9 +2994,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Set automation rule ${existing?.name ?? id} status to ${nextStatus}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2753,9 +3032,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Created automation workflow ${created.name} (${created.safetyMode})`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2776,9 +3055,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Saved & enabled workflow nodes for ${existing?.name ?? id}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -2870,9 +3149,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           {
             id: `sec-${Date.now()}`,
             timestamp: "Just now",
-            actor: "Workspace User",
+            actor: getAuditActor(),
             event: `Approved automation action "${item.proposedAction}" for ${item.campaignName}`,
-            ipAddress: "—",
+            ipAddress: getAuditIp(),
             severity: "Info",
           },
           ...prev.securityLogs,
@@ -2931,9 +3210,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
           {
             id: `sec-${Date.now()}`,
             timestamp: "Just now",
-            actor: "Workspace User",
+            actor: getAuditActor(),
             event: `Rejected automation action "${item.proposedAction}" for ${item.campaignName}`,
-            ipAddress: "—",
+            ipAddress: getAuditIp(),
             severity: "Info",
           },
           ...prev.securityLogs,
@@ -2985,9 +3264,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Added lead ${created.name} for ${resolvedClientName}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3022,9 +3301,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Moved lead ${existing?.name ?? leadId} to stage ${stage}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3060,9 +3339,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Assigned lead ${existing?.name ?? leadId} to ${assignee}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3449,9 +3728,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Applied AdPilot AI recommendation from thread "${thread?.title ?? threadId}"`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3491,9 +3770,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Applied AI diagnostic action (${fix?.actionType ?? "optimize"}) for ${campaignName}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3513,10 +3792,10 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     role,
     assignedClients,
   }) => {
-    if (organizationQuota && state.teamMembers.length >= organizationQuota.seatLimit) {
+    if (effectiveQuota && state.teamMembers.length >= effectiveQuota.seatLimit) {
       showToast(
         "Team seat quota reached",
-        `Your ${organizationQuota.plan} plan includes up to ${organizationQuota.seatLimit} team seat(s). Contact your administrator to increase your seat limit.`,
+        `Your ${effectiveQuota.plan} plan includes up to ${effectiveQuota.seatLimit} team seat(s). Contact your administrator to increase your seat limit.`,
         "warning"
       );
       return null;
@@ -3552,16 +3831,47 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       securityLogs: [
         {
           id: `sec-${Date.now()}`,
-          timestamp: "Just now",
-          actor: "Workspace User",
+          timestamp: getAuditTimestamp(),
+          actor: getAuditActor(),
           event: `Invited ${name} (${email}) as ${role}`,
-          ipAddress: "—",
+          ipAddress: user?.uid ? `uid:${user.uid.slice(0, 8)}` : "local",
           severity: "Info",
         },
         ...prev.securityLogs,
       ],
     }));
-    showToast("Team invite sent", `${name} invited as ${role}.`);
+
+    if (isFirebaseConfigured() && user) {
+      void user.getIdToken().then(async (idToken) => {
+        const resp = await fetch("/api/send-email", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            to: email,
+            subject: `You're invited to ${selectedAgency} on AdPilot(e)`,
+            text: `Hi ${name},\n\nYou have been invited to ${selectedAgency} with role "${role}". Sign in at ${window.location.origin}/login using ${email}.`,
+            category: "auth",
+          }),
+        }).catch(() => null);
+        if (resp?.ok) {
+          const data = (await resp.json().catch(() => ({}))) as { sent?: boolean };
+          if (data.sent) {
+            showToast("Invite email delivered", `Sent workspace invitation to ${email}.`);
+            return;
+          }
+        }
+        showToast(
+          "Member added to team",
+          `${name} added as ${role} (share login URL manually if email provider is off).`,
+          "info"
+        );
+      });
+    } else {
+      showToast("Member added to team", `${name} invited as ${role} (local session mode).`, "info");
+    }
     return created;
   };
 
@@ -3596,9 +3906,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Changed role for ${existing?.name ?? id} to ${role}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3617,9 +3927,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Removed team member ${existing.name} (${existing.email})`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Warning",
         },
         ...prev.securityLogs,
@@ -3636,9 +3946,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: "Updated Role & Permission Matrix capability flags",
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3675,9 +3985,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Generated report "${created.title}" (${created.format})`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3700,9 +4010,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Scheduled report "${created.name}" (${created.frequency}) for ${created.recipients}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3725,9 +4035,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         {
           id: `sec-${Date.now()}`,
           timestamp: "Just now",
-          actor: "Workspace User",
+          actor: getAuditActor(),
           event: `Set scheduled report ${existing?.name ?? id} status to ${nextStatus}`,
-          ipAddress: "—",
+          ipAddress: getAuditIp(),
           severity: "Info",
         },
         ...prev.securityLogs,
@@ -3736,22 +4046,58 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     showToast(`Schedule ${nextStatus}`, `${existing?.name ?? id} is now ${nextStatus}.`);
   };
 
-  const sendReportEmail = (reportTitle: string, recipientEmail: string) => {
+  const sendReportEmail = async (reportTitle: string, recipientEmail: string) => {
     setState((prev) => ({
       ...prev,
       securityLogs: [
         {
           id: `sec-${Date.now()}`,
-          timestamp: "Just now",
-          actor: "Workspace User",
+          timestamp: getAuditTimestamp(),
+          actor: getAuditActor(),
           event: `Emailed report "${reportTitle}" to ${recipientEmail}`,
-          ipAddress: "—",
+          ipAddress: user?.uid ? `uid:${user.uid.slice(0, 8)}` : "local",
           severity: "Info",
         },
         ...prev.securityLogs,
       ],
     }));
-    showToast("Report emailed to client", `Sent "${reportTitle}" to ${recipientEmail}.`);
+
+    if (isFirebaseConfigured() && user) {
+      try {
+        const idToken = await user.getIdToken();
+        const resp = await fetch("/api/send-email", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            to: recipientEmail,
+            subject: `${selectedAgency} · ${reportTitle}`,
+            text: `Hello,\n\nPlease find your performance report "${reportTitle}" prepared by ${selectedAgency} in AdPilot(e).\n\nView dashboard: ${window.location.origin}/reports`,
+            category: "system",
+          }),
+        });
+        const data = (await resp.json().catch(() => ({}))) as { sent?: boolean };
+        if (resp.ok && data.sent) {
+          showToast("Report emailed to client", `Delivered "${reportTitle}" to ${recipientEmail}.`);
+          return;
+        }
+      } catch {
+        // Fall through to mailto composer
+      }
+    }
+
+    if (typeof window !== "undefined") {
+      const subject = encodeURIComponent(`${selectedAgency} · ${reportTitle}`);
+      const body = encodeURIComponent(`Hi,\n\nAttached is the latest report: ${reportTitle}.\n`);
+      window.location.href = `mailto:${encodeURIComponent(recipientEmail)}?subject=${subject}&body=${body}`;
+    }
+    showToast(
+      "Opened email client draft",
+      `Prepared mailto draft to ${recipientEmail} (configure RESEND_API_KEY on Cloud Functions for server send).`,
+      "info"
+    );
   };
 
   return (
@@ -3786,7 +4132,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         showToast,
         dismissToast,
         resetDemoData,
-        organizationQuota,
+        organizationQuota: effectiveQuota,
         tenantInvoices,
         filteredAccounts,
         filteredCampaigns,
@@ -3832,6 +4178,7 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
         refreshRecommendations,
         applyBudgetAllocation,
         toggleRuleStatus,
+        runAutomationEvaluation,
         addAutomationRule,
         updateRuleNodes,
         approvePendingAction,

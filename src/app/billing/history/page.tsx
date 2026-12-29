@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { downloadInvoicePdf } from "@/lib/billing/pdf";
 import { formatINR } from "@/lib/format";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -20,7 +21,7 @@ interface InvoiceRecord {
 const PAGE_SIZE = 10;
 
 export default function PaymentHistoryPage() {
-  const { selectedAgency, tenantInvoices, showToast } = useAdPilot();
+  const { selectedAgency, tenantInvoices, workspacePreferences, showToast } = useAdPilot();
   const [page, setPage] = useState(1);
 
   const invoices: InvoiceRecord[] = useMemo(
@@ -41,27 +42,18 @@ export default function PaymentHistoryPage() {
   }, [invoices, page]);
 
   const handleDownloadInvoice = (invoice: InvoiceRecord) => {
-    const summary = [
-      "AdPilot(e) — GST-Compliant Tax Invoice",
-      `Invoice ID: ${invoice.id}`,
-      `Billed To: ${selectedAgency}`,
-      `Billing Date: ${invoice.billingDate}`,
-      `Plan: ${invoice.plan}`,
-      `Amount Paid: ${invoice.amount} (incl. 18% GST)`,
-      `Status: ${invoice.status}`,
-    ].join("\n");
+    downloadInvoicePdf({
+      invoiceId: invoice.id,
+      agencyName: selectedAgency,
+      billingDate: invoice.billingDate,
+      planName: invoice.plan,
+      amountLabel: invoice.amount,
+      status: invoice.status,
+      gstin: workspacePreferences?.gstin || undefined,
+      billingEmail: workspacePreferences?.billingEmail || undefined,
+    });
 
-    const blob = new Blob([summary], { type: "text/plain;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", `${invoice.id}.txt`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    showToast(`Downloaded ${invoice.id}`, `${invoice.plan} · ${invoice.billingDate}`);
+    showToast(`Downloaded ${invoice.id}.pdf`, `${invoice.plan} · ${invoice.billingDate}`);
   };
 
   return (

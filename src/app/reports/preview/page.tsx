@@ -4,6 +4,7 @@ import React, { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Download, Mail } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { downloadWhiteLabelReportPdf } from "@/lib/billing/pdf";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { calculateCpl, downloadCSV, formatExactINR, formatIndianNumber, roundCurrency } from "@/lib/format";
 
@@ -77,10 +78,24 @@ function ReportPreviewContent() {
       return;
     }
 
-    if (typeof window !== "undefined" && typeof window.print === "function") {
-      window.print();
-    }
-    showToast("PDF report ready", `Prepared white-label PDF for ${clientTitle}.`);
+    downloadWhiteLabelReportPdf({
+      title: cardHeadline,
+      agencyName: selectedAgency,
+      clientName: clientTitle,
+      periodLabel,
+      adSpendLabel: formatExactINR(adSpend),
+      leadsLabel: formatIndianNumber(leads),
+      cplLabel: cpl > 0 ? formatExactINR(cpl) : "-",
+      roasLabel: `${roas}x`,
+      campaigns: clientCampaigns.map((c) => ({
+        name: c.name,
+        status: c.status,
+        spentLabel: formatExactINR(c.spent),
+        results: c.results,
+        cplLabel: c.cpl > 0 ? formatExactINR(c.cpl) : "-",
+      })),
+    });
+    showToast("PDF report downloaded", `Saved white-label PDF for ${clientTitle}.`);
   };
 
   return (

@@ -26,7 +26,11 @@ service cloud.firestore {
 
     // Tenant organization & invoice records (written strictly by Cloud Functions Admin SDK)
     match /organizations/{orgId} {
-      allow read: if request.auth != null && (resource.data.ownerUid == request.auth.uid || orgId == request.auth.uid);
+      allow read: if request.auth != null && (
+        resource.data.ownerUid == request.auth.uid ||
+        orgId == request.auth.uid ||
+        (request.auth.token.email != null && resource.data.ownerEmail == request.auth.token.email)
+      );
       allow write: if false;
     }
 

@@ -65,6 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     loading: authLoading,
     isPlatformAdmin,
     adminChecked,
+    isUserSuspended,
     signOutUser,
   } = useAuth();
   const {
@@ -743,6 +744,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 Return to Workspace
               </Link>
+            </div>
+          ) : isUserSuspended ? (
+            <div className="mx-auto max-w-lg rounded-xl border border-rose-200 bg-white p-6 text-center shadow-xs dark:border-rose-900/60 dark:bg-slate-900">
+              <Shield className="mx-auto h-8 w-8 text-rose-500" />
+              <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-white">
+                Account Suspended
+              </h1>
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                Your user account (<strong>{user?.email}</strong>) has been suspended by a platform
+                administrator.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  void signOutUser().then(() => router.replace("/login"));
+                }}
+                className="mt-4 inline-flex h-9 items-center rounded-lg bg-[#1456db] px-4 text-xs font-semibold text-white transition hover:bg-[#1148b8]"
+              >
+                Sign Out
+              </button>
             </div>
           ) : !isAdminRoute && organizationQuota?.status === "Suspended" ? (
             <div className="mx-auto max-w-lg rounded-xl border border-rose-200 bg-white p-6 text-center shadow-xs dark:border-rose-900/60 dark:bg-slate-900">

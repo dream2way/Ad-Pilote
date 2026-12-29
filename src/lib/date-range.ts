@@ -1,12 +1,16 @@
 import type { DateRangePreset, DateRangeSelection } from "@/lib/types";
 
 export const DATE_RANGE_OPTIONS: Array<{ preset: DateRangePreset; label: string }> = [
+  { preset: "today", label: "Today" },
+  { preset: "yesterday", label: "Yesterday" },
   { preset: "last_7d", label: "Last 7 Days" },
   { preset: "last_14d", label: "Last 14 Days" },
   { preset: "last_30d", label: "Last 30 Days" },
   { preset: "last_90d", label: "Last 90 Days" },
   { preset: "this_month", label: "This Month" },
   { preset: "last_month", label: "Last Month" },
+  { preset: "this_year", label: "This Year" },
+  { preset: "last_year", label: "Last Year" },
   { preset: "custom", label: "Custom Range" },
 ];
 
@@ -67,6 +71,16 @@ export function resolveDateWindow(
   let baseLabel: string;
 
   switch (selection.preset) {
+    case "today":
+      start = today;
+      end = today;
+      baseLabel = "Today";
+      break;
+    case "yesterday":
+      start = addDays(today, -1);
+      end = start;
+      baseLabel = "Yesterday";
+      break;
     case "last_7d":
       end = today;
       start = addDays(end, -6);
@@ -91,6 +105,16 @@ export function resolveDateWindow(
       start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
       end = new Date(today.getFullYear(), today.getMonth(), 0);
       baseLabel = "Last Month";
+      break;
+    case "this_year":
+      start = new Date(today.getFullYear(), 0, 1);
+      end = today;
+      baseLabel = "This Year";
+      break;
+    case "last_year":
+      start = new Date(today.getFullYear() - 1, 0, 1);
+      end = new Date(today.getFullYear() - 1, 11, 31);
+      baseLabel = "Last Year";
       break;
     case "custom": {
       const parsedStart = parseIsoDate(selection.since);
@@ -127,7 +151,8 @@ export function resolveDateWindow(
 
   const since = toIsoDate(start);
   const until = toIsoDate(end);
-  const rangeText = `${formatShortDate(since)} – ${formatShortDate(until)}`;
+  const rangeText =
+    since === until ? formatShortDate(since) : `${formatShortDate(since)} – ${formatShortDate(until)}`;
 
   return {
     preset: selection.preset,

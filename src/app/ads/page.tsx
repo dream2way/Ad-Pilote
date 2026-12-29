@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, FolderOpen, Plus, Search } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
@@ -50,6 +51,7 @@ export default function AdsManagementPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <DateRangePicker />
           <Link
             href="/ads/library"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"

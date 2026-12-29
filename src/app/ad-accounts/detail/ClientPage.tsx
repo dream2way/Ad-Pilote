@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, CreditCard, Link2, Megaphone, PlusCircle, RefreshCw, Settings2, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { getLocalMetaTelemetry } from "@/lib/telemetry/client";
 import { AddFundModal } from "@/components/AddFundModal";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -39,12 +40,17 @@ export default function AdAccountDetailsPage() {
       ? [...new Set(accountCampaigns.map((c) => c.objective))].slice(0, 2).join(" · ")
       : "No active campaigns";
 
+  const telemetryEvents = getLocalMetaTelemetry();
+  const telemetryTotal = telemetryEvents.length;
+  const telemetryErrors = telemetryEvents.filter((e) => e.isError).length;
   const syncHealthPct =
-    account.permissionStatus === "Healthy"
-      ? "99.8%"
-      : account.permissionStatus === "Permission Warning"
-        ? "84.0%"
-        : "0.0%";
+    telemetryTotal > 0
+      ? `${(((telemetryTotal - telemetryErrors) / telemetryTotal) * 100).toFixed(1)}%`
+      : account.permissionStatus === "Healthy"
+        ? "Ready"
+        : account.permissionStatus === "Permission Warning"
+          ? "Check Perms"
+          : "0.0%";
 
   const syncBadgeTone =
     account.permissionStatus === "Healthy"

@@ -73,6 +73,7 @@ const AUTO_STATUS_MAP: Record<string, { variant: BadgeVariant; dot?: string }> =
   "Agency Suite": { variant: "blue" },
   "Pro Tier": { variant: "green" },
   Suspended: { variant: "red" },
+  Canceled: { variant: "red" },
   Trialing: { variant: "blue" },
   "Past Due": { variant: "red" },
   Audit: { variant: "slate" },

@@ -12,7 +12,7 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
-import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import { getFirebaseServices, isFirebaseConfigured } from "@/lib/firebase/config";
 
 interface AuthContextValue {
@@ -22,6 +22,7 @@ interface AuthContextValue {
   loading: boolean;
   isPlatformAdmin: boolean;
   adminChecked: boolean;
+  isUserSuspended: boolean;
   authError: string | null;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (fullName: string, email: string, password: string) => Promise<void>;
@@ -94,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState<boolean>(firebaseConfigured);
   const [checkedAdminForUid, setCheckedAdminForUid] = useState<string | null>(null);
   const [isPlatformAdminState, setIsPlatformAdminState] = useState<boolean>(false);
+  const [isUserSuspendedState, setIsUserSuspendedState] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
   const isPlatformAdmin = firebaseConfigured
@@ -102,6 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const adminChecked = firebaseConfigured
     ? !loading && (!user || checkedAdminForUid === user.uid)
     : true;
+  const isUserSuspended = firebaseConfigured ? Boolean(user && isUserSuspendedState) : false;
 
   useEffect(() => {
     if (!firebaseConfigured) {
@@ -113,12 +116,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    let unsubAdmin: (() => void) | null = null;
+    let unsubUser: (() => void) | null = null;
+
+    const cleanupDocListeners = () => {
+      if (unsubAdmin) {
+        unsubAdmin();
+        unsubAdmin = null;
+      }
+      if (unsubUser) {
+        unsubUser();
+        unsubUser = null;
+      }
+    };
+
     const unsubscribe = onAuthStateChanged(services.auth, async (nextUser) => {
+      cleanupDocListeners();
       setUser(nextUser);
       setLoading(false);
 
       if (!nextUser) {
         setIsPlatformAdminState(false);
+        setIsUserSuspendedState(false);
         setCheckedAdminForUid(null);
         return;
       }
@@ -138,17 +157,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Non-blocking: user profile sync should not block workspace load
       }
 
-      try {
-        const adminSnap = await getDoc(doc(services.db, "platformAdmins", nextUser.uid));
-        setIsPlatformAdminState(adminSnap.exists() && adminSnap.data()?.enabled !== false);
-      } catch {
-        setIsPlatformAdminState(false);
-      } finally {
-        setCheckedAdminForUid(nextUser.uid);
-      }
+      unsubAdmin = onSnapshot(
+        doc(services.db, "platformAdmins", nextUser.uid),
+        (adminSnap) => {
+          setIsPlatformAdminState(adminSnap.exists() && adminSnap.data()?.enabled !== false);
+          setCheckedAdminForUid(nextUser.uid);
+        },
+        () => {
+          setIsPlatformAdminState(false);
+          setCheckedAdminForUid(nextUser.uid);
+        }
+      );
+
+      unsubUser = onSnapshot(
+        doc(services.db, "users", nextUser.uid),
+        (userSnap) => {
+          const status = userSnap.data()?.status;
+          setIsUserSuspendedState(status === "Suspended");
+        },
+        () => {
+          setIsUserSuspendedState(false);
+        }
+      );
     });
 
-    return () => unsubscribe();
+    return () => {
+      cleanupDocListeners();
+      unsubscribe();
+    };
   }, [firebaseConfigured]);
 
   const signInWithEmail = async (email: string, password: string) => {
@@ -266,6 +302,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         isPlatformAdmin,
         adminChecked,
+        isUserSuspended,
         authError,
         signInWithEmail,
         signUpWithEmail,

@@ -723,27 +723,52 @@ interface RawInsight {
   action_values?: Array<{ action_type?: string; value?: string }>;
 }
 
-const LEAD_ACTION_PRIORITY = [
+const FORM_LEAD_ACTIONS = [
   "lead",
   "onsite_conversion.lead_grouped",
   "leadgen_grouped",
   "onsite_web_lead",
   "onsite_conversion.lead",
   "offsite_conversion.fb_pixel_lead",
-  "click_to_call_native_call_placed",
-  "call_placed",
-  "onsite_conversion.call_placed",
-  "click_to_call_call_confirm",
-  "onsite_conversion.messaging_user_call_placed",
-  "click_to_call",
-  "click_to_call_native_20s_call_connect",
-  "click_to_call_native_60s_call_connect",
-  "onsite_conversion.messaging_conversation_started_7d",
-  "onsite_conversion.total_messaging_connection",
-  "onsite_conversion.messaging_first_reply",
   "offsite_conversion.fb_pixel_complete_registration",
   "complete_registration",
   "contact_total",
+] as const;
+
+const CALL_PLACED_ACTIONS = [
+  "click_to_call_native_call_placed",
+  "call_placed",
+  "onsite_conversion.call_placed",
+  "onsite_conversion.messaging_call_placed",
+  "onsite_conversion.messaging_user_call_placed",
+  "click_to_call_call_confirm",
+  "call_confirm_grouped",
+  "onsite_conversion.messaging_call_confirm",
+] as const;
+
+const CALL_CLICK_FALLBACK_ACTIONS = ["click_to_call"] as const;
+
+const CALL_20S_ACTIONS = [
+  "click_to_call_native_20s_call_connect",
+  "offsite_lead_add_20_s_calls",
+] as const;
+
+const CALL_60S_ACTIONS = ["click_to_call_native_60s_call_connect"] as const;
+
+const MESSAGING_CONVERSATION_STARTED_ACTIONS = [
+  "onsite_conversion.messaging_conversation_started_7d",
+  "onsite_conversion.messaging_conversation_started_1d",
+  "onsite_conversion.messaging_conversation_started",
+] as const;
+
+const MESSAGING_CONNECTION_FALLBACK_ACTIONS = [
+  "onsite_conversion.total_messaging_connection",
+  "onsite_conversion.messaging_first_reply",
+] as const;
+
+const MESSAGING_ENGAGED_ACTIONS = [
+  "onsite_conversion.messaging_user_depth_3_message_send",
+  "onsite_conversion.messaging_user_depth_2_message_send",
 ] as const;
 
 const PURCHASE_ACTION_PRIORITY = [
@@ -777,14 +802,93 @@ function pickActionCount(
   return 0;
 }
 
-function extractLeadAndPurchaseCounts(actions?: RawInsight["actions"]) {
-  const leads = pickActionCount(
+function pickMaxActionCount(
+  actions: RawInsight["actions"],
+  candidates: readonly string[],
+  fallbackPattern?: RegExp
+): number {
+  if (!actions || actions.length === 0) return 0;
+  let best = 0;
+
+  for (const actionType of candidates) {
+    const match = actions.find((a) => a.action_type === actionType);
+    const val = Math.round(Number(match?.value ?? 0)) || 0;
+    if (val > best) best = val;
+  }
+
+  if (fallbackPattern) {
+    for (const action of actions) {
+      if (action.action_type && fallbackPattern.test(action.action_type)) {
+        const val = Math.round(Number(action.value ?? 0)) || 0;
+        if (val > best) best = val;
+      }
+    }
+  }
+
+  return best;
+}
+
+function extractLeadAndPurchaseCounts(
+  actions?: RawInsight["actions"],
+  options?: { optimizationGoal?: string; cta?: string; aggregateAccountLevel?: boolean }
+) {
+  const formLeads = pickActionCount(
     actions,
-    LEAD_ACTION_PRIORITY,
-    /(?:^|\.)(?:.*lead.*|.*call_placed.*|.*call_connect.*|.*call_confirm.*)$/i
+    FORM_LEAD_ACTIONS,
+    /(?:^|\.)(?:lead|leadgen.*|.*_lead|lead_grouped)$/i
   );
+  const callsPlaced =
+    pickMaxActionCount(
+      actions,
+      CALL_PLACED_ACTIONS,
+      /(?:^|\.)(?:.*call_placed.*|.*call_confirm.*)$/i
+    ) || pickActionCount(actions, CALL_CLICK_FALLBACK_ACTIONS);
+  const calls20s = pickMaxActionCount(actions, CALL_20S_ACTIONS);
+  const calls60s = pickMaxActionCount(actions, CALL_60S_ACTIONS);
+  const messagingStarted =
+    pickMaxActionCount(
+      actions,
+      MESSAGING_CONVERSATION_STARTED_ACTIONS,
+      /(?:^|\.)messaging_conversation_started(?:_\d+d)?$/i
+    ) || pickMaxActionCount(actions, MESSAGING_CONNECTION_FALLBACK_ACTIONS);
+  const messagingEngaged = pickMaxActionCount(actions, MESSAGING_ENGAGED_ACTIONS);
+
+  const goal = (options?.optimizationGoal ?? "").toUpperCase();
+  const cta = (options?.cta ?? "").toUpperCase();
+
+  let leads = 0;
+  let qualifiedLeads = 0;
+
+  if (goal === "QUALITY_CALL" || cta === "CALL_NOW") {
+    leads = callsPlaced || formLeads || messagingStarted;
+    qualifiedLeads = calls20s;
+  } else if (
+    goal === "CONVERSATIONS" ||
+    goal === "REPLIES" ||
+    cta === "WHATSAPP_MESSAGE" ||
+    cta === "MESSAGE_PAGE"
+  ) {
+    leads = messagingStarted || formLeads || callsPlaced;
+    qualifiedLeads = messagingEngaged;
+  } else if (options?.aggregateAccountLevel) {
+    const directChannelSum = callsPlaced + messagingStarted;
+    leads = directChannelSum > formLeads ? directChannelSum : formLeads || directChannelSum;
+    qualifiedLeads = calls20s + messagingEngaged;
+  } else {
+    // Pick the dominant conversion channel so stray pixel/form events don't mask Call or WhatsApp results
+    if (callsPlaced >= formLeads && callsPlaced >= messagingStarted && callsPlaced > 0) {
+      leads = callsPlaced;
+      qualifiedLeads = calls20s;
+    } else if (messagingStarted >= formLeads && messagingStarted > 0) {
+      leads = messagingStarted;
+      qualifiedLeads = messagingEngaged;
+    } else {
+      leads = formLeads;
+    }
+  }
+
   const purchases = pickActionCount(actions, PURCHASE_ACTION_PRIORITY);
-  return { leads, purchases };
+  return { leads, qualifiedLeads, calls60s, purchases };
 }
 
 interface RawCampaign {
@@ -801,14 +905,15 @@ interface RawCampaign {
   insights?: { data?: RawInsight[] };
 }
 
-function buildInsightsQualifier(dateRange?: DateRangeSelection): string {
-  const { since, until } = resolveDateWindow(dateRange ?? { preset: "last_30d" });
-  return `insights.time_range({'since':'${since}','until':'${until}'})`;
+interface RawLevelInsight extends RawInsight {
+  campaign_id?: string;
+  adset_id?: string;
+  ad_id?: string;
 }
 
 function buildInsightsQueryParam(dateRange?: DateRangeSelection): string {
   const { since, until } = resolveDateWindow(dateRange ?? { preset: "last_30d" });
-  return `time_range=${encodeURIComponent(JSON.stringify({ since, until }))}`;
+  return `time_range=${encodeURIComponent(JSON.stringify({ since, until }))}&use_unified_attribution_setting=true`;
 }
 
 function computeRoas(spent: number, actionValues?: RawInsight["action_values"]): number {
@@ -828,6 +933,109 @@ function isLiveMetaEntity(effectiveStatus?: string, status?: string): boolean {
   return normalized !== "DELETED" && normalized !== "ARCHIVED";
 }
 
+async function fetchMetaCampaignsInternal(
+  adAccountId: string,
+  clientId: string,
+  clientName: string,
+  accessToken: string,
+  dateRange?: DateRangeSelection
+): Promise<{ campaigns: Campaign[]; insightsByCampaignId: Map<string, RawInsight> }> {
+  const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const windowParam = buildInsightsQueryParam(dateRange);
+  const [rawCampaigns, campaignInsights] = await Promise.all([
+    graphGetPaginated<RawCampaign>(
+      `${cleanAccountId}/campaigns?fields=id,name,objective,buying_type,status,effective_status,daily_budget,lifetime_budget,bid_strategy,special_ad_categories&limit=50`,
+      accessToken
+    ),
+    graphGetPaginated<RawLevelInsight>(
+      `${cleanAccountId}/insights?level=campaign&fields=campaign_id,spend,impressions,reach,clicks,ctr,cpm,cpc,frequency,actions,action_values&limit=200&${windowParam}`,
+      accessToken
+    ),
+  ]);
+
+  const insightsByCampaignId = new Map<string, RawInsight>();
+  for (const row of campaignInsights) {
+    if (row.campaign_id) {
+      insightsByCampaignId.set(row.campaign_id, row);
+    }
+  }
+
+  const campaigns = rawCampaigns
+    .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
+    .map((raw) => {
+      const objective = mapMetaObjective(raw.objective);
+      const insight = insightsByCampaignId.get(raw.id);
+      const spent = roundCurrency(Number(insight?.spend ?? 0));
+      const impressions = Math.round(Number(insight?.impressions ?? 0)) || 0;
+      const reach = Math.round(Number(insight?.reach ?? 0)) || 0;
+      const clicks = Math.round(Number(insight?.clicks ?? 0)) || 0;
+      const ctr = roundCurrency(Number(insight?.ctr ?? 0));
+      const cpm = roundCurrency(Number(insight?.cpm ?? 0));
+      const cpc = roundCurrency(Number(insight?.cpc ?? 0));
+      const frequency = Math.round((Number(insight?.frequency ?? 0) || 0) * 10) / 10;
+
+      const { leads, qualifiedLeads, calls60s, purchases } = extractLeadAndPurchaseCounts(
+        insight?.actions
+      );
+      const results = objective === "Sales" ? purchases : leads || purchases;
+      const cpl = calculateCpl(spent, results);
+      const qualifiedResults = objective === "Sales" ? undefined : qualifiedLeads || undefined;
+      const qualifiedCpl =
+        qualifiedResults && qualifiedResults > 0 ? calculateCpl(spent, qualifiedResults) : undefined;
+      const roas = computeRoas(spent, insight?.action_values);
+
+      const dailyBudgetMinor = Number(raw.daily_budget ?? 0);
+      const lifetimeBudgetMinor = Number(raw.lifetime_budget ?? 0);
+      const dailyBudget =
+        dailyBudgetMinor > 0
+          ? roundCurrency(dailyBudgetMinor / 100)
+          : lifetimeBudgetMinor > 0
+            ? roundCurrency(lifetimeBudgetMinor / 100)
+            : 0;
+
+      return {
+        id: raw.id,
+        name: raw.name?.trim() || `Campaign ${raw.id}`,
+        clientId,
+        clientName,
+        adAccountId: cleanAccountId,
+        objective,
+        buyingType: raw.buying_type === "RESERVED" ? "Reservation" : "Auction",
+        specialAdCategory:
+          raw.special_ad_categories && raw.special_ad_categories.length > 0
+            ? raw.special_ad_categories.join(", ")
+            : "None",
+        status: mapMetaStatus(raw.effective_status, raw.status),
+        budgetType: raw.daily_budget ? ("Daily Budget" as const) : ("Lifetime Budget" as const),
+        dailyBudget,
+        cboEnabled: Boolean(raw.daily_budget || raw.lifetime_budget),
+        bidStrategy: raw.bid_strategy || "Lowest Cost",
+        spent,
+        results,
+        resultsUnit:
+          objective === "Sales"
+            ? ("Sales" as const)
+            : objective === "Leads"
+              ? ("Leads" as const)
+              : ("Conv." as const),
+        cpl,
+        roas,
+        frequency,
+        cpm,
+        cpc,
+        ctr,
+        impressions,
+        reach,
+        clicks,
+        qualifiedResults,
+        qualifiedCpl,
+        calls60s: calls60s || undefined,
+      };
+    });
+
+  return { campaigns, insightsByCampaignId };
+}
+
 export async function fetchMetaCampaigns(
   adAccountId: string,
   clientId: string,
@@ -835,72 +1043,14 @@ export async function fetchMetaCampaigns(
   accessToken: string,
   dateRange?: DateRangeSelection
 ): Promise<Campaign[]> {
-  const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
-  const insightsField = buildInsightsQualifier(dateRange);
-  const rawCampaigns = await graphGetPaginated<RawCampaign>(
-    `${cleanAccountId}/campaigns?fields=id,name,objective,buying_type,status,effective_status,daily_budget,lifetime_budget,bid_strategy,special_ad_categories,${insightsField}{spend,impressions,reach,clicks,ctr,cpm,cpc,frequency,actions,action_values}&limit=50`,
-    accessToken
+  const { campaigns } = await fetchMetaCampaignsInternal(
+    adAccountId,
+    clientId,
+    clientName,
+    accessToken,
+    dateRange
   );
-
-  return rawCampaigns
-    .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
-    .map((raw) => {
-    const objective = mapMetaObjective(raw.objective);
-    const insight = raw.insights?.data?.[0];
-    const spent = roundCurrency(Number(insight?.spend ?? 0));
-    const impressions = Math.round(Number(insight?.impressions ?? 0)) || 0;
-    const reach = Math.round(Number(insight?.reach ?? 0)) || 0;
-    const clicks = Math.round(Number(insight?.clicks ?? 0)) || 0;
-    const ctr = roundCurrency(Number(insight?.ctr ?? 0));
-    const cpm = roundCurrency(Number(insight?.cpm ?? 0));
-    const cpc = roundCurrency(Number(insight?.cpc ?? 0));
-    const frequency = Math.round((Number(insight?.frequency ?? 0) || 0) * 10) / 10;
-
-    const { leads, purchases } = extractLeadAndPurchaseCounts(insight?.actions);
-    const results = objective === "Sales" ? purchases : leads || purchases;
-    const cpl = calculateCpl(spent, results);
-    const roas = computeRoas(spent, insight?.action_values);
-
-    const dailyBudgetMinor = Number(raw.daily_budget ?? 0);
-    const lifetimeBudgetMinor = Number(raw.lifetime_budget ?? 0);
-    const dailyBudget =
-      dailyBudgetMinor > 0
-        ? roundCurrency(dailyBudgetMinor / 100)
-        : lifetimeBudgetMinor > 0
-          ? roundCurrency(lifetimeBudgetMinor / 100)
-          : 0;
-
-    return {
-      id: raw.id,
-      name: raw.name?.trim() || `Campaign ${raw.id}`,
-      clientId,
-      clientName,
-      adAccountId: cleanAccountId,
-      objective,
-      buyingType: raw.buying_type === "RESERVED" ? "Reservation" : "Auction",
-      specialAdCategory:
-        raw.special_ad_categories && raw.special_ad_categories.length > 0
-          ? raw.special_ad_categories.join(", ")
-          : "None",
-      status: mapMetaStatus(raw.effective_status, raw.status),
-      budgetType: raw.daily_budget ? "Daily Budget" : "Lifetime Budget",
-      dailyBudget,
-      cboEnabled: Boolean(raw.daily_budget || raw.lifetime_budget),
-      bidStrategy: raw.bid_strategy || "Lowest Cost",
-      spent,
-      results,
-      resultsUnit: objective === "Sales" ? "Sales" : objective === "Leads" ? "Leads" : "Conv.",
-      cpl,
-      roas,
-      frequency,
-      cpm,
-      cpc,
-      ctr,
-      impressions,
-      reach,
-      clicks,
-    };
-  });
+  return campaigns;
 }
 
 interface RawAdSet {
@@ -916,11 +1066,13 @@ interface RawAdSet {
     age_min?: number;
     age_max?: number;
     genders?: number[];
-    geo_locations?: { countries?: string[] };
+    geo_locations?: { countries?: string[]; regions?: Array<{ name?: string }>; cities?: Array<{ name?: string }> };
     publisher_platforms?: string[];
     facebook_positions?: string[];
     instagram_positions?: string[];
     device_platforms?: string[];
+    excluded_custom_audiences?: unknown[];
+    flexible_spec?: unknown[];
   };
   insights?: { data?: RawInsight[] };
 }
@@ -933,26 +1085,49 @@ export async function fetchMetaAdSets(
   dateRange?: DateRangeSelection
 ): Promise<AdSet[]> {
   const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
-  const insightsField = buildInsightsQualifier(dateRange);
-  const rawAdSets = await graphGetPaginated<RawAdSet>(
-    `${cleanAccountId}/adsets?fields=id,name,campaign_id,campaign{id,name},status,effective_status,daily_budget,optimization_goal,targeting,${insightsField}{spend,reach,impressions,clicks,ctr,actions}&limit=100`,
-    accessToken
-  );
+  const windowParam = buildInsightsQueryParam(dateRange);
+  const [rawAdSets, adSetInsights] = await Promise.all([
+    graphGetPaginated<RawAdSet>(
+      `${cleanAccountId}/adsets?fields=id,name,campaign_id,campaign{id,name},status,effective_status,daily_budget,optimization_goal,targeting&limit=100`,
+      accessToken
+    ),
+    graphGetPaginated<RawLevelInsight>(
+      `${cleanAccountId}/insights?level=adset&fields=adset_id,spend,reach,impressions,clicks,ctr,actions&limit=250&${windowParam}`,
+      accessToken
+    ),
+  ]);
+
+  const insightsByAdSetId = new Map<string, RawInsight>();
+  for (const row of adSetInsights) {
+    if (row.adset_id) {
+      insightsByAdSetId.set(row.adset_id, row);
+    }
+  }
 
   return rawAdSets
     .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
     .map((raw) => {
-    const insight = raw.insights?.data?.[0];
+    const insight = insightsByAdSetId.get(raw.id);
     const spent = roundCurrency(Number(insight?.spend ?? 0));
     const reach = Math.round(Number(insight?.reach ?? 0)) || 0;
     const impressions = Math.round(Number(insight?.impressions ?? 0)) || 0;
     const clicks = Math.round(Number(insight?.clicks ?? 0)) || 0;
     const ctr = roundCurrency(Number(insight?.ctr ?? 0));
-    const { leads, purchases } = extractLeadAndPurchaseCounts(insight?.actions);
+    const { leads, qualifiedLeads, purchases } = extractLeadAndPurchaseCounts(insight?.actions, {
+      optimizationGoal: raw.optimization_goal,
+    });
     const results = leads || purchases;
     const cpl = calculateCpl(spent, results);
+    const qualifiedResults = qualifiedLeads || undefined;
+    const qualifiedCpl =
+      qualifiedResults && qualifiedResults > 0 ? calculateCpl(spent, qualifiedResults) : undefined;
 
-    const countries = raw.targeting?.geo_locations?.countries?.join(", ") || "All Locations";
+    const geoParts = [
+      ...(raw.targeting?.geo_locations?.cities?.map((c) => c.name).filter(Boolean) ?? []),
+      ...(raw.targeting?.geo_locations?.regions?.map((r) => r.name).filter(Boolean) ?? []),
+      ...(raw.targeting?.geo_locations?.countries ?? []),
+    ];
+    const countries = geoParts.join(", ") || "All Locations";
     const ageRange = `${raw.targeting?.age_min ?? 18}–${raw.targeting?.age_max ?? 65}+`;
     const genderCode = raw.targeting?.genders?.[0];
     const gender = genderCode === 1 ? "Men" : genderCode === 2 ? "Women" : "All";
@@ -1002,6 +1177,10 @@ export async function fetchMetaAdSets(
       resultsLabel: purchases > 0 && leads === 0 ? "Sales" : "Leads",
       cpl,
       ctr,
+      qualifiedResults,
+      qualifiedCpl,
+      excludedAudiencesCount: (raw.targeting?.excluded_custom_audiences ?? []).length,
+      interestsCount: (raw.targeting?.flexible_spec ?? []).length,
     };
   });
 }
@@ -1047,26 +1226,59 @@ export async function fetchMetaAds(
   accessToken: string,
   dateRange?: DateRangeSelection
 ): Promise<AdCreative[]> {
-  const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
-  const insightsField = buildInsightsQualifier(dateRange);
-  const rawAds = await graphGetPaginated<RawAd>(
-    `${cleanAccountId}/ads?fields=id,name,adset_id,adset{id,name},campaign_id,campaign{id,name},status,effective_status,creative{id,title,body,call_to_action_type,video_id,object_story_spec},${insightsField}{spend,impressions,clicks,ctr,actions}&limit=100`,
-    accessToken
+  const { ads } = await fetchMetaAdsInternal(
+    adAccountId,
+    clientId,
+    clientName,
+    pages,
+    accessToken,
+    dateRange
   );
+  return ads;
+}
+
+async function fetchMetaAdsInternal(
+  adAccountId: string,
+  clientId: string,
+  clientName: string,
+  pages: DiscoveredMetaPage[],
+  accessToken: string,
+  dateRange?: DateRangeSelection
+): Promise<{ ads: AdCreative[]; insightsByAdId: Map<string, RawInsight> }> {
+  const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+  const windowParam = buildInsightsQueryParam(dateRange);
+  const [rawAds, adInsights] = await Promise.all([
+    graphGetPaginated<RawAd>(
+      `${cleanAccountId}/ads?fields=id,name,adset_id,adset{id,name},campaign_id,campaign{id,name},status,effective_status,creative{id,title,body,call_to_action_type,video_id,object_story_spec}&limit=100`,
+      accessToken
+    ),
+    graphGetPaginated<RawLevelInsight>(
+      `${cleanAccountId}/insights?level=ad&fields=ad_id,spend,impressions,clicks,ctr,actions&limit=250&${windowParam}`,
+      accessToken
+    ),
+  ]);
+
+  const insightsByAdId = new Map<string, RawInsight>();
+  for (const row of adInsights) {
+    if (row.ad_id) {
+      insightsByAdId.set(row.ad_id, row);
+    }
+  }
 
   const primaryPage = pages[0];
 
-  return rawAds
+  const ads: AdCreative[] = rawAds
     .filter((raw) => isLiveMetaEntity(raw.effective_status, raw.status))
     .map((raw) => {
-    const insight = raw.insights?.data?.[0];
+    const insight = insightsByAdId.get(raw.id);
     const spent = roundCurrency(Number(insight?.spend ?? 0));
     const impressions = Math.round(Number(insight?.impressions ?? 0)) || 0;
     const clicks = Math.round(Number(insight?.clicks ?? 0)) || 0;
     const ctr = roundCurrency(Number(insight?.ctr ?? 0));
-    const { leads, purchases } = extractLeadAndPurchaseCounts(insight?.actions);
-
     const story = raw.creative?.object_story_spec;
+    const { leads, purchases } = extractLeadAndPurchaseCounts(insight?.actions, {
+      cta: raw.creative?.call_to_action_type || story?.video_data?.call_to_action?.type,
+    });
     const hasVideo = Boolean(raw.creative?.video_id || story?.video_data);
     const hasCarousel = Boolean(
       story?.link_data?.child_attachments && story.link_data.child_attachments.length > 0
@@ -1119,6 +1331,8 @@ export async function fetchMetaAds(
         "LEARN_MORE",
     };
   });
+
+  return { ads, insightsByAdId };
 }
 
 interface RawAdImage {
@@ -1280,7 +1494,7 @@ export async function fetchMetaDailyTrend(
   const cleanAccountId = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
   const windowParam = buildInsightsQueryParam(dateRange);
   const res = await graphGet<{ data?: RawDailyInsight[] }>(
-    `${cleanAccountId}/insights?level=account&time_increment=1&fields=date_start,spend,impressions,reach,clicks,actions,action_values&limit=120&${windowParam}`,
+    `${cleanAccountId}/insights?level=account&time_increment=1&fields=date_start,spend,impressions,reach,clicks,actions,action_values&limit=400&${windowParam}`,
     accessToken
   );
 
@@ -1290,7 +1504,9 @@ export async function fetchMetaDailyTrend(
     .map((row) => {
       const isoDate = row.date_start ?? "";
       const spend = roundCurrency(Number(row.spend ?? 0));
-      const { leads, purchases } = extractLeadAndPurchaseCounts(row.actions);
+      const { leads, purchases } = extractLeadAndPurchaseCounts(row.actions, {
+        aggregateAccountLevel: true,
+      });
       const resultCount = leads || purchases;
       return {
         isoDate,
@@ -1314,7 +1530,7 @@ export async function fetchMetaPreviousPeriodSummary(
   const { prevSince, prevUntil } = resolveDateWindow(dateRange ?? { preset: "last_30d" });
   const timeRangeParam = encodeURIComponent(JSON.stringify({ since: prevSince, until: prevUntil }));
   const res = await graphGet<{ data?: RawInsight[] }>(
-    `${cleanAccountId}/insights?level=account&fields=spend,impressions,reach,clicks,actions,action_values&time_range=${timeRangeParam}`,
+    `${cleanAccountId}/insights?level=account&fields=spend,impressions,reach,clicks,actions,action_values&time_range=${timeRangeParam}&use_unified_attribution_setting=true`,
     accessToken
   );
 
@@ -1323,7 +1539,9 @@ export async function fetchMetaPreviousPeriodSummary(
     return { spend: 0, leads: 0, cpl: 0, impressions: 0, reach: 0, clicks: 0, roas: 0 };
   }
   const spend = roundCurrency(Number(row.spend ?? 0));
-  const { leads, purchases } = extractLeadAndPurchaseCounts(row.actions);
+  const { leads, purchases } = extractLeadAndPurchaseCounts(row.actions, {
+    aggregateAccountLevel: true,
+  });
   const resultCount = leads || purchases;
   return {
     spend,
@@ -1348,17 +1566,19 @@ export async function fetchAllMetaAccountData(
   let adsSynced = true;
 
   // Let primary campaign fetch surface auth/token errors instead of reporting 0 results
-  const [campaigns, adSets, ads, mediaAssets, leads, dailyTrend, prevPeriodSummary, accountFunds] =
+  const [campaignResult, adSets, adsResult, mediaAssets, leads, dailyTrend, prevPeriodSummary, accountFunds] =
     await Promise.all([
-      fetchMetaCampaigns(adAccountId, clientId, clientName, accessToken, dateRange),
+      fetchMetaCampaignsInternal(adAccountId, clientId, clientName, accessToken, dateRange),
       fetchMetaAdSets(adAccountId, clientId, clientName, accessToken, dateRange).catch(() => {
         adSetsSynced = false;
         return [];
       }),
-      fetchMetaAds(adAccountId, clientId, clientName, pages, accessToken, dateRange).catch(() => {
-        adsSynced = false;
-        return [];
-      }),
+      fetchMetaAdsInternal(adAccountId, clientId, clientName, pages, accessToken, dateRange).catch(
+        () => {
+          adsSynced = false;
+          return { ads: [] as AdCreative[], insightsByAdId: new Map<string, RawInsight>() };
+        }
+      ),
       fetchMetaMediaAssets(adAccountId, clientId, clientName, accessToken).catch(() => []),
       fetchMetaPageLeads(pages, clientId, clientName).catch(() => []),
       fetchMetaDailyTrend(adAccountId, accessToken, dateRange).catch(() => []),
@@ -1366,7 +1586,12 @@ export async function fetchAllMetaAccountData(
       fetchMetaAccountFunds(adAccountId, accessToken).catch(() => null),
     ]);
 
+  const { campaigns, insightsByCampaignId } = campaignResult;
+  const { ads, insightsByAdId } = adsResult;
+
   const adSetBudgetByCampaign = new Map<string, number>();
+  const adSetGoalByCampaign = new Map<string, string>();
+  const adSetGoalById = new Map<string, string>();
   for (const adSet of adSets) {
     if (adSet.dailyBudget > 0) {
       adSetBudgetByCampaign.set(
@@ -1374,20 +1599,74 @@ export async function fetchAllMetaAccountData(
         roundCurrency((adSetBudgetByCampaign.get(adSet.campaignId) ?? 0) + adSet.dailyBudget)
       );
     }
+    if (adSet.optimizationGoal) {
+      adSetGoalById.set(adSet.id, adSet.optimizationGoal);
+      if (!adSetGoalByCampaign.has(adSet.campaignId)) {
+        adSetGoalByCampaign.set(adSet.campaignId, adSet.optimizationGoal);
+      }
+    }
   }
-  const enrichedCampaigns = campaigns.map((c) =>
-    c.dailyBudget > 0
-      ? c
-      : {
-          ...c,
-          dailyBudget: adSetBudgetByCampaign.get(c.id) ?? 0,
-        }
-  );
+
+  const adCtaByCampaign = new Map<string, string>();
+  for (const ad of ads) {
+    if (ad.cta && !adCtaByCampaign.has(ad.campaignId)) {
+      adCtaByCampaign.set(ad.campaignId, ad.cta);
+    }
+  }
+
+  const enrichedAds = ads.map((ad) => {
+    const optimizationGoal = adSetGoalById.get(ad.adSetId);
+    const insight = insightsByAdId.get(ad.id);
+    if (!optimizationGoal || !insight?.actions) return ad;
+    const { leads: adLeads, purchases } = extractLeadAndPurchaseCounts(insight.actions, {
+      optimizationGoal,
+      cta: ad.cta,
+    });
+    return {
+      ...ad,
+      leads: adLeads || purchases,
+    };
+  });
+
+  const enrichedCampaigns = campaigns.map((c) => {
+    const optimizationGoal = c.optimizationGoal ?? adSetGoalByCampaign.get(c.id);
+    const cta = adCtaByCampaign.get(c.id);
+    const dailyBudget = c.dailyBudget > 0 ? c.dailyBudget : (adSetBudgetByCampaign.get(c.id) ?? 0);
+    const insight = insightsByCampaignId.get(c.id);
+
+    if (insight?.actions && (optimizationGoal || cta)) {
+      const { leads: campLeads, qualifiedLeads, calls60s, purchases } =
+        extractLeadAndPurchaseCounts(insight.actions, { optimizationGoal, cta });
+      const results = c.objective === "Sales" ? purchases : campLeads || purchases;
+      const cpl = calculateCpl(c.spent, results);
+      const qualifiedResults = c.objective === "Sales" ? undefined : qualifiedLeads || undefined;
+      const qualifiedCpl =
+        qualifiedResults && qualifiedResults > 0
+          ? calculateCpl(c.spent, qualifiedResults)
+          : undefined;
+      return {
+        ...c,
+        dailyBudget,
+        ...(optimizationGoal ? { optimizationGoal } : {}),
+        results,
+        cpl,
+        qualifiedResults,
+        qualifiedCpl,
+        calls60s: calls60s || c.calls60s,
+      };
+    }
+
+    return {
+      ...c,
+      dailyBudget,
+      ...(optimizationGoal ? { optimizationGoal } : {}),
+    };
+  });
 
   return {
     campaigns: enrichedCampaigns,
     adSets,
-    ads,
+    ads: enrichedAds,
     mediaAssets,
     leads,
     dailyTrend,
@@ -1953,4 +2232,109 @@ export async function publishMetaCampaignBundle(params: {
   }
 
   return { campaignId, adSetId, creativeId, adId, uploadedMediaId, warnings };
+}
+
+export interface MetaAudienceSegmentRow {
+  segment: string;
+  reach: number;
+  spend: number;
+  leads: number;
+  clicks: number;
+  cpl: number;
+  conversionRate: string;
+}
+
+export interface MetaAudienceBreakdownResult {
+  segments: MetaAudienceSegmentRow[];
+  igSpend: number;
+  fbSpend: number;
+  reelsStoriesReach: number;
+  totalReach: number;
+}
+
+interface RawBreakdownInsightRow extends RawInsight {
+  age?: string;
+  gender?: string;
+  publisher_platform?: string;
+}
+
+export async function fetchMetaAudienceBreakdowns(
+  adAccountIds: string[],
+  accessToken: string
+): Promise<MetaAudienceBreakdownResult> {
+  const segmentMap = new Map<
+    string,
+    { segment: string; reach: number; spend: number; leads: number; clicks: number }
+  >();
+  let igSpend = 0;
+  let fbSpend = 0;
+  let reelsStoriesReach = 0;
+  let totalReach = 0;
+
+  for (const rawId of adAccountIds.slice(0, 6)) {
+    const accountId = rawId.startsWith("act_") ? rawId : `act_${rawId}`;
+    const [ageGenderRes, platformRes] = await Promise.all([
+      graphGet<{ data?: RawBreakdownInsightRow[] }>(
+        `${accountId}/insights?fields=spend,impressions,reach,clicks,actions&breakdowns=age,gender&date_preset=last_30d&limit=50`,
+        accessToken
+      ).catch(() => ({ data: [] })),
+      graphGet<{ data?: RawBreakdownInsightRow[] }>(
+        `${accountId}/insights?fields=spend,reach&breakdowns=publisher_platform&date_preset=last_30d&limit=20`,
+        accessToken
+      ).catch(() => ({ data: [] })),
+    ]);
+
+    for (const row of ageGenderRes.data ?? []) {
+      const age = row.age || "All";
+      const gender =
+        row.gender === "female" ? "Female" : row.gender === "male" ? "Male" : "All";
+      const label = `${age} · ${gender}`;
+      const cur = segmentMap.get(label) ?? {
+        segment: label,
+        reach: 0,
+        spend: 0,
+        leads: 0,
+        clicks: 0,
+      };
+      const { leads } = extractLeadAndPurchaseCounts(row.actions);
+      cur.reach += Number(row.reach ?? 0);
+      cur.spend += Number(row.spend ?? 0);
+      cur.leads += leads;
+      cur.clicks += Number(row.clicks ?? 0);
+      segmentMap.set(label, cur);
+    }
+
+    for (const row of platformRes.data ?? []) {
+      const platform = (row.publisher_platform ?? "").toLowerCase();
+      const spend = Number(row.spend ?? 0);
+      const reach = Number(row.reach ?? 0);
+      totalReach += reach;
+      if (platform.includes("instagram")) {
+        igSpend += spend;
+        reelsStoriesReach += reach;
+      } else if (platform.includes("facebook")) {
+        fbSpend += spend;
+      }
+    }
+  }
+
+  const segments: MetaAudienceSegmentRow[] = Array.from(segmentMap.values())
+    .map((s) => ({
+      segment: s.segment,
+      reach: s.reach,
+      spend: Math.round(s.spend * 100) / 100,
+      leads: s.leads,
+      clicks: s.clicks,
+      cpl: s.leads > 0 ? Math.round((s.spend / s.leads) * 100) / 100 : 0,
+      conversionRate: s.clicks > 0 ? `${((s.leads / s.clicks) * 100).toFixed(1)}%` : "0.0%",
+    }))
+    .sort((a, b) => b.leads - a.leads || b.spend - a.spend);
+
+  return {
+    segments,
+    igSpend,
+    fbSpend,
+    reelsStoriesReach,
+    totalReach,
+  };
 }

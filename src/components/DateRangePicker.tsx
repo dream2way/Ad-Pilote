@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Calendar, ChevronDown, Loader2 } from "lucide-react";
+import { Calendar, ChevronDown, Loader2, X } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { DATE_RANGE_OPTIONS, resolveDateWindow } from "@/lib/date-range";
 import type { DateRangePreset } from "@/lib/types";
@@ -10,28 +10,37 @@ export function DateRangePicker() {
   const { dateRangeSelection, setDateRangeSelection, syncingInsights } = useAdPilot();
   const resolved = resolveDateWindow(dateRangeSelection);
 
-  const [customOpen, setCustomOpen] = useState(dateRangeSelection.preset === "custom");
-  const [sinceDraft, setSinceDraft] = useState(dateRangeSelection.since || resolved.since);
-  const [untilDraft, setUntilDraft] = useState(dateRangeSelection.until || resolved.until);
+  const [customDrafting, setCustomDrafting] = useState(false);
+  const [sinceDraft, setSinceDraft] = useState<string | null>(null);
+  const [untilDraft, setUntilDraft] = useState<string | null>(null);
+
+  const customOpen = customDrafting || dateRangeSelection.preset === "custom";
+  const effectiveSince = sinceDraft ?? dateRangeSelection.since ?? resolved.since;
+  const effectiveUntil = untilDraft ?? dateRangeSelection.until ?? resolved.until;
 
   const handlePresetChange = (preset: DateRangePreset) => {
     if (preset === "custom") {
       setSinceDraft(dateRangeSelection.since || resolved.since);
       setUntilDraft(dateRangeSelection.until || resolved.until);
-      setCustomOpen(true);
+      setCustomDrafting(true);
       return;
     }
-    setCustomOpen(false);
+    setCustomDrafting(false);
+    setSinceDraft(null);
+    setUntilDraft(null);
     setDateRangeSelection({ preset });
   };
 
   const handleApplyCustom = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sinceDraft || !untilDraft) return;
+    if (!effectiveSince || !effectiveUntil) return;
+    setCustomDrafting(false);
+    setSinceDraft(null);
+    setUntilDraft(null);
     setDateRangeSelection({
       preset: "custom",
-      since: sinceDraft,
-      until: untilDraft,
+      since: effectiveSince,
+      until: effectiveUntil,
     });
   };
 
@@ -65,8 +74,8 @@ export function DateRangePicker() {
           <input
             type="date"
             aria-label="Start date"
-            value={sinceDraft}
-            max={untilDraft}
+            value={effectiveSince}
+            max={effectiveUntil}
             onChange={(e) => setSinceDraft(e.target.value)}
             className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           />
@@ -74,8 +83,8 @@ export function DateRangePicker() {
           <input
             type="date"
             aria-label="End date"
-            value={untilDraft}
-            min={sinceDraft}
+            value={effectiveUntil}
+            min={effectiveSince}
             onChange={(e) => setUntilDraft(e.target.value)}
             className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           />
@@ -85,6 +94,20 @@ export function DateRangePicker() {
           >
             Apply
           </button>
+          {dateRangeSelection.preset !== "custom" ? (
+            <button
+              type="button"
+              aria-label="Cancel custom date range"
+              onClick={() => {
+                setCustomDrafting(false);
+                setSinceDraft(null);
+                setUntilDraft(null);
+              }}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
         </form>
       ) : null}
     </div>

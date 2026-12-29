@@ -95,6 +95,10 @@ export interface Campaign {
   impressions: number;
   reach: number;
   clicks: number;
+  optimizationGoal?: string;
+  qualifiedResults?: number;
+  qualifiedCpl?: number;
+  calls60s?: number;
   aiDraft?: CampaignAiDraft;
 }
 
@@ -122,6 +126,10 @@ export interface AdSet {
   resultsLabel: string;
   cpl: number;
   ctr: number;
+  qualifiedResults?: number;
+  qualifiedCpl?: number;
+  excludedAudiencesCount?: number;
+  interestsCount?: number;
 }
 
 export interface AdCreative {
@@ -167,6 +175,8 @@ export interface MediaAsset {
   campaignName?: string;
   cpl?: number;
   performanceLabel?: string;
+  previewUrl?: string;
+  storagePath?: string;
 }
 
 export interface AIRecommendation {
@@ -349,12 +359,16 @@ export interface SecurityLog {
 }
 
 export type DateRangePreset =
+  | "today"
+  | "yesterday"
   | "last_7d"
   | "last_14d"
   | "last_30d"
   | "last_90d"
   | "this_month"
   | "last_month"
+  | "this_year"
+  | "last_year"
   | "custom";
 
 export interface DateRangeSelection {

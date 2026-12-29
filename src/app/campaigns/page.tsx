@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Megaphone, PauseCircle, PlayCircle, Plus, RefreshCw, Search, Sparkles, Wallet } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { PaginationBar } from "@/components/ui/PaginationBar";
+import { resolveDateWindow } from "@/lib/date-range";
 import { cn, formatExactINR, formatIndianNumber, formatINR, roundCurrency } from "@/lib/format";
 
 type CampaignStatusFilter = "All Status" | "Active" | "Paused" | "Draft";
@@ -26,12 +28,14 @@ function CampaignsPageContent() {
   const {
     filteredCampaigns,
     clients,
+    dateRangeSelection,
     toggleCampaignStatus,
     duplicateCampaign,
     deleteCampaign,
     syncAllAccounts,
     syncingInsights,
   } = useAdPilot();
+  const resolvedDate = resolveDateWindow(dateRangeSelection);
   const rawStatusParam = searchParams.get("status") ?? "";
   const statusFilter: CampaignStatusFilter = VALID_STATUS_FILTERS.has(rawStatusParam)
     ? (rawStatusParam as CampaignStatusFilter)
@@ -106,6 +110,7 @@ function CampaignsPageContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <DateRangePicker />
           <button
             type="button"
             disabled={syncingInsights}
@@ -154,7 +159,7 @@ function CampaignsPageContent() {
           icon={<PauseCircle className="h-4 w-4" />}
         />
         <KpiCard
-          label="Total Spend (30d)"
+          label={`Total Spend (${resolvedDate.shortLabel})`}
           value={formatExactINR(totalSpend)}
           valueColor="blue"
           badge={`${formatIndianNumber(totalLeads)} Leads`}

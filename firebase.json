@@ -1,6 +1,7 @@
 {
   "firestore": {
-    "rules": "firestore.rules"
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
   },
   "functions": [
     {
@@ -45,6 +46,18 @@
       {
         "source": "/api/billing-webhook",
         "function": "billingWebhook"
+      },
+      {
+        "source": "/api/tenant-billing",
+        "function": "tenantBilling"
+      },
+      {
+        "source": "/api/meta-webhook",
+        "function": "metaLeadWebhook"
+      },
+      {
+        "source": "/api/send-email",
+        "function": "sendWorkspaceEmail"
       }
     ]
   }

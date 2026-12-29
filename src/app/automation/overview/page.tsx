@@ -2,14 +2,15 @@
 
 import React from "react";
 import Link from "next/link";
-import { CheckCircle2, ClipboardCheck, PlayCircle, Workflow } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, Play, PlayCircle, Workflow } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { PaginationBar } from "@/components/ui/PaginationBar";
 
 export default function AutomationOverviewPage() {
-  const { automationRules, executionLogs, pendingApprovalsCount } = useAdPilot();
+  const { automationRules, executionLogs, pendingApprovalsCount, runAutomationEvaluation } =
+    useAdPilot();
 
   const totalRulesDisplay = automationRules.length;
   const activeRulesDisplay = automationRules.filter((r) => r.status === "Active").length;
@@ -59,6 +60,14 @@ export default function AutomationOverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => runAutomationEvaluation()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 text-xs font-semibold text-[#1456db] transition hover:bg-blue-100/70 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-300"
+          >
+            <Play className="h-3.5 w-3.5" />
+            <span>Run Rules Now</span>
+          </button>
           <Link
             href="/automation/approvals"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"

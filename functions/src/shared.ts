@@ -16,7 +16,12 @@ export function getAdminDb(): Firestore {
 
 export type SubscriptionTierLabel = "Starter Tier" | "Pro Tier" | "Agency Suite";
 export type SubscriptionPlanId = "free" | "pro" | "agency";
-export type SubscriptionStatusLabel = "Active" | "Trialing" | "Past Due" | "Suspended";
+export type SubscriptionStatusLabel =
+  | "Active"
+  | "Trialing"
+  | "Past Due"
+  | "Suspended"
+  | "Canceled";
 
 export interface PlatformAiConfig {
   maxQueriesPerUserPerDay: number;
@@ -67,15 +72,16 @@ export function tierToPlanId(tier?: string): SubscriptionPlanId {
 export function defaultQuotasForPlan(planId: SubscriptionPlanId): {
   seatLimit: number;
   metaAccountLimit: number;
+  clientLimit: number;
 } {
   switch (planId) {
     case "free":
-      return { seatLimit: 2, metaAccountLimit: 1 };
+      return { seatLimit: 2, metaAccountLimit: 1, clientLimit: 1 };
     case "pro":
-      return { seatLimit: 10, metaAccountLimit: 5 };
+      return { seatLimit: 10, metaAccountLimit: 5, clientLimit: 5 };
     case "agency":
     default:
-      return { seatLimit: 25, metaAccountLimit: 25 };
+      return { seatLimit: 25, metaAccountLimit: 25, clientLimit: 25 };
   }
 }
 
@@ -156,7 +162,7 @@ export async function getPlatformAiConfig(): Promise<PlatformAiConfig> {
   }
 }
 
-export async function getUserPlanId(uid: string): Promise<SubscriptionPlanId> {
+export async function getUserPlanId(uid: string, email?: string): Promise<SubscriptionPlanId> {
   try {
     const db = getAdminDb();
     const orgSnap = await db.collection("organizations").doc(uid).get();
@@ -164,6 +170,18 @@ export async function getUserPlanId(uid: string): Promise<SubscriptionPlanId> {
       const d = orgSnap.data() ?? {};
       if (typeof d.planId === "string") return tierToPlanId(d.planId);
       if (typeof d.plan === "string") return tierToPlanId(d.plan);
+    }
+    if (email) {
+      const byEmailSnap = await db
+        .collection("organizations")
+        .where("ownerEmail", "==", email.toLowerCase())
+        .limit(1)
+        .get();
+      if (!byEmailSnap.empty) {
+        const d = byEmailSnap.docs[0].data() ?? {};
+        if (typeof d.planId === "string") return tierToPlanId(d.planId);
+        if (typeof d.plan === "string") return tierToPlanId(d.plan);
+      }
     }
     const wsSnap = await db.collection("workspaces").doc(uid).get();
     if (wsSnap.exists) {
@@ -226,24 +244,71 @@ export async function recordAiUsageEvent(params: {
     const now = new Date();
     const dayKey = now.toISOString().slice(0, 10);
 
-    await getAdminDb().collection("aiUsageEvents").add({
-      uid: params.uid,
-      email: params.email,
-      mode: params.mode,
-      model: params.model,
-      promptTokens: params.promptTokens,
-      completionTokens: params.completionTokens,
-      totalTokens: params.totalTokens,
-      estimatedCostUsd,
-      latencyMs: params.latencyMs,
-      status: params.status,
-      blockedReason: params.blockedReason ?? null,
-      dayKey,
-      timestampIso: now.toISOString(),
-      timestampMs: now.getTime(),
-      createdAt: FieldValue.serverTimestamp(),
-    });
+    const db = getAdminDb();
+    const dateLabel = now.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    await Promise.all([
+      db.collection("aiUsageEvents").add({
+        uid: params.uid,
+        email: params.email,
+        mode: params.mode,
+        model: params.model,
+        promptTokens: params.promptTokens,
+        completionTokens: params.completionTokens,
+        totalTokens: params.totalTokens,
+        estimatedCostUsd,
+        latencyMs: params.latencyMs,
+        status: params.status,
+        blockedReason: params.blockedReason ?? null,
+        dayKey,
+        timestampIso: now.toISOString(),
+        timestampMs: now.getTime(),
+        createdAt: FieldValue.serverTimestamp(),
+      }),
+      db
+        .collection("platformDailyStats")
+        .doc(dayKey)
+        .set(
+          {
+            isoDate: dayKey,
+            date: dateLabel,
+            aiQueries: FieldValue.increment(params.mode === "automated_audit" ? 0 : 1),
+            aiAudits: FieldValue.increment(params.mode === "automated_audit" ? 1 : 0),
+            aiBlocks: FieldValue.increment(params.status === "blocked" ? 1 : 0),
+            errors: FieldValue.increment(params.status !== "ok" ? 1 : 0),
+            aiTokens: FieldValue.increment(params.totalTokens),
+            estimatedCostUsd: FieldValue.increment(estimatedCostUsd),
+            updatedAtMs: now.getTime(),
+          },
+          { merge: true }
+        ),
+    ]);
   } catch (err) {
     console.warn("Failed to record AI usage event:", err);
+  }
+}
+
+export async function incrementDailyApiRollup(params: {
+  dayKey: string;
+  calls: number;
+  errors: number;
+}): Promise<void> {
+  try {
+    const dt = new Date(`${params.dayKey}T12:00:00Z`);
+    const dateLabel = dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    await getAdminDb()
+      .collection("platformDailyStats")
+      .doc(params.dayKey)
+      .set(
+        {
+          isoDate: params.dayKey,
+          date: dateLabel,
+          apiCalls: FieldValue.increment(params.calls),
+          errors: FieldValue.increment(params.errors),
+          updatedAtMs: Date.now(),
+        },
+        { merge: true }
+      );
+  } catch (err) {
+    console.warn("Failed to increment API daily rollup:", err);
   }
 }

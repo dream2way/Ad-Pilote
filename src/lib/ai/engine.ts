@@ -396,21 +396,33 @@ export interface WorkspaceAISnapshot {
     cpm: number;
     frequency: number;
     roas: number;
+    optimizationGoal?: string;
+    qualifiedResults?: number;
+    qualifiedCpl?: number;
   }>;
   adSets: Array<{
     id: string;
     name: string;
     campaignName: string;
     placement: string;
+    ageRange?: string;
+    locations?: string;
+    optimizationGoal?: string;
+    excludedAudiencesCount?: number;
     spent: number;
     results: number;
     cpl: number;
     ctr: number;
+    qualifiedResults?: number;
+    qualifiedCpl?: number;
   }>;
   ads: Array<{
     id: string;
     name: string;
     format: string;
+    cta?: string;
+    headline?: string;
+    primaryText?: string;
     spent: number;
     leads: number;
     ctr: number;
@@ -428,6 +440,293 @@ export interface WorkspaceAISnapshot {
     avgScore: number;
     fatigueCount: number;
   };
+  cplQualityAudit: {
+    headline: string;
+    issues: Array<{
+      severity: "critical" | "warning" | "opportunity";
+      title: string;
+      cause: string;
+      fix: string;
+    }>;
+    guideSteps: string[];
+  };
+}
+
+export interface CplQualityIssue {
+  id: string;
+  severity: "critical" | "warning" | "opportunity";
+  title: string;
+  cause: string;
+  evidence: string;
+  fix: string;
+}
+
+export interface CplQualityGuideStep {
+  step: number;
+  title: string;
+  action: string;
+  expectedImpact: string;
+}
+
+export interface CplQualityReport {
+  headline: string;
+  blendedCpl: number;
+  bestCampaignName?: string;
+  bestCampaignCpl?: number;
+  worstActiveName?: string;
+  worstActiveCpl?: number;
+  issues: CplQualityIssue[];
+  guideSteps: CplQualityGuideStep[];
+  summaryMarkdown: string;
+}
+
+export function analyzeCplAndLeadQuality(params: {
+  campaigns: Campaign[];
+  adSets: AdSet[];
+  ads: AdCreative[];
+  leads: Lead[];
+}): CplQualityReport {
+  const { campaigns, adSets, ads, leads } = params;
+  if (campaigns.length === 0) {
+    return {
+      headline: "Connect and sync a Meta Ad Account to diagnose CPL and lead quality.",
+      blendedCpl: 0,
+      issues: [],
+      guideSteps: [],
+      summaryMarkdown:
+        "No synced Meta campaigns found in the current workspace filter. Connect or sync an account under Ad Accounts first.",
+    };
+  }
+
+  const totalSpend = roundCurrency(campaigns.reduce((s, c) => s + c.spent, 0));
+  const totalResults = campaigns.reduce((s, c) => s + c.results, 0);
+  const blendedCpl = calculateCpl(totalSpend, totalResults);
+
+  const converting = campaigns
+    .filter((c) => c.results > 0 && c.spent > 0)
+    .sort((a, b) => a.cpl - b.cpl);
+  const bestCamp = converting[0];
+  const activeConverting = converting.filter((c) => c.status === "Active");
+  const worstActive =
+    activeConverting.length > 0 ? activeConverting[activeConverting.length - 1] : converting[converting.length - 1];
+
+  const issues: CplQualityIssue[] = [];
+
+  // 1. High CPL / Low CTR active bleeders
+  const topCtr = Math.max(...campaigns.map((c) => c.ctr), 0);
+  const highSpendBleeder = activeConverting.find(
+    (c) =>
+      c.spent >= 500 &&
+      ((blendedCpl > 0 && c.cpl > blendedCpl * 1.3) || (topCtr > 2.5 && c.ctr > 0 && c.ctr < 1.85))
+  );
+  if (highSpendBleeder) {
+    const sharePct = totalSpend > 0 ? Math.round((highSpendBleeder.spent / totalSpend) * 100) : 0;
+    issues.push({
+      id: `bleed-${highSpendBleeder.id}`,
+      severity: "critical",
+      title: `High spend on low-efficiency campaign: ${highSpendBleeder.name}`,
+      cause: `Absorbs ${sharePct}% of portfolio spend (${formatExactINR(highSpendBleeder.spent)}) at ${formatExactINR(highSpendBleeder.cpl)} CPL and ${highSpendBleeder.ctr.toFixed(2)}% CTR${bestCamp && bestCamp.id !== highSpendBleeder.id ? ` vs ${bestCamp.name} at ${formatExactINR(bestCamp.cpl)} CPL (${bestCamp.ctr.toFixed(2)}% CTR)` : ""}.`,
+      evidence: `${highSpendBleeder.results} results · ${highSpendBleeder.ctr.toFixed(2)}% CTR · ${formatExactINR(highSpendBleeder.cpm)} CPM`,
+      fix: `Pause or cut daily budget on ${highSpendBleeder.name} and refresh the creative hook/offer.`,
+    });
+  }
+
+  // 2. Call hang-up / shallow conversation quality gap
+  const qualityGapCamp = [...campaigns]
+    .filter(
+      (c) =>
+        c.status === "Active" &&
+        c.results >= 5 &&
+        typeof c.qualifiedResults === "number" &&
+        c.qualifiedResults / c.results < 0.45
+    )
+    .sort((a, b) => b.spent - a.spent)[0];
+  if (qualityGapCamp && typeof qualityGapCamp.qualifiedResults === "number") {
+    const connectPct = Math.round((qualityGapCamp.qualifiedResults / qualityGapCamp.results) * 100);
+    const qualCpl = qualityGapCamp.qualifiedCpl ?? calculateCpl(qualityGapCamp.spent, qualityGapCamp.qualifiedResults);
+    issues.push({
+      id: `qual-${qualityGapCamp.id}`,
+      severity: "critical",
+      title: `Low real lead quality (${connectPct}% qualified rate) on ${qualityGapCamp.name}`,
+      cause: `Only ${qualityGapCamp.qualifiedResults} of ${qualityGapCamp.results} raw actions became real 20s+ calls / deep chats. True qualified CPL is ${formatExactINR(qualCpl)} instead of ${formatExactINR(qualityGapCamp.cpl)}.`,
+      evidence: `${100 - connectPct}% drop-off after clicking Call/Message`,
+      fix: "Add price/minimum investment, city/service area, and buyer eligibility directly in the first 2 lines & 3-second video hook so curiosity clickers filter out before tapping.",
+    });
+  }
+
+  // 3. Audience overlap across active campaigns in the same location
+  const activeAdSets = adSets.filter((s) => s.status === "Active");
+  const locationGroups = new Map<string, AdSet[]>();
+  for (const s of activeAdSets) {
+    const key = (s.locations || "All Locations").toLowerCase();
+    const list = locationGroups.get(key) ?? [];
+    list.push(s);
+    locationGroups.set(key, list);
+  }
+  const overlappingGroup = [...locationGroups.entries()].find(([, list]) => list.length >= 2);
+  if (overlappingGroup) {
+    const [locLabel, group] = overlappingGroup;
+    issues.push({
+      id: "audience-overlap",
+      severity: "warning",
+      title: `Self-competition across ${group.length} active ad sets in ${locLabel}`,
+      cause: `Multiple active campaigns target the same region (${group.map((g) => g.campaignName).slice(0, 3).join(", ")}), bidding against each other in Meta's auction and inflating CPM.`,
+      evidence: `${group.length} overlapping active ad sets`,
+      fix: "Consolidate duplicate offer campaigns into 1 winning campaign per product/offer instead of splitting budget across overlapping campaigns.",
+    });
+  }
+
+  // 4. Broad 18-65 age / zero exclusions / Advantage+ placement leakage
+  const broadOrUnexcluded = activeAdSets.filter(
+    (s) =>
+      s.ageRange.startsWith("18") ||
+      s.excludedAudiencesCount === 0 ||
+      s.placement.toLowerCase().includes("advantage+")
+  );
+  if (broadOrUnexcluded.length > 0) {
+    const has1865 = broadOrUnexcluded.some((s) => s.ageRange.startsWith("18"));
+    const noExcl = broadOrUnexcluded.some((s) => s.excludedAudiencesCount === 0);
+    const advPlus = broadOrUnexcluded.some((s) => s.placement.toLowerCase().includes("advantage+"));
+    const details = [
+      has1865 ? "broad 18–65 age range (brings non-buyers)" : null,
+      noExcl ? "0 past-converter exclusions" : null,
+      advPlus ? "Advantage+ Placements (leaks to Audience Network)" : null,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    issues.push({
+      id: "targeting-leaks",
+      severity: "warning",
+      title: `Targeting & placement leaks on ${broadOrUnexcluded.length} active ad set(s)`,
+      cause: `Active ad sets use ${details}, increasing low-intent clicks and repeat impressions.`,
+      evidence: broadOrUnexcluded.slice(0, 3).map((s) => `${s.name} (${s.ageRange})`).join(" · "),
+      fix: "Tighten age to 25–54/55 for buyers, turn OFF Audience Network (keep FB/IG Feed + Reels + Stories), and exclude 30-day Message/Call/Lead engagers.",
+    });
+  }
+
+  // 5. Paused low-CPL winners
+  const pausedWinner = campaigns
+    .filter(
+      (c) =>
+        c.status === "Paused" &&
+        c.results >= 10 &&
+        c.spent > 0 &&
+        (blendedCpl === 0 || c.cpl < blendedCpl * 0.75)
+    )
+    .sort((a, b) => a.cpl - b.cpl)[0];
+  if (pausedWinner) {
+    issues.push({
+      id: `paused-winner-${pausedWinner.id}`,
+      severity: "opportunity",
+      title: `High-performing campaign is Paused: ${pausedWinner.name}`,
+      cause: `Previously delivered ${pausedWinner.results} leads at ${formatExactINR(pausedWinner.cpl)} CPL (${pausedWinner.ctr.toFixed(2)}% CTR), well below your ${formatExactINR(blendedCpl)} blended CPL.`,
+      evidence: `${formatExactINR(pausedWinner.spent)} spent · ${pausedWinner.results} leads`,
+      fix: `Duplicate or resume ${pausedWinner.name}'s creative hook into your consolidated active campaign.`,
+    });
+  }
+
+  // 6. Ad copy pre-qualification check (price / investment / offer clarity)
+  const unprefilteredAds = ads.filter(
+    (ad) =>
+      ad.status === "Active" &&
+      ad.spent >= 300 &&
+      ad.primaryText.trim().length > 0 &&
+      !/(?:price|emi|starting|rs\.?|inr|₹|lakh|investment|salary|offer ends)/i.test(
+        `${ad.primaryText} ${ad.headline}`
+      )
+  );
+  if (unprefilteredAds.length > 0) {
+    issues.push({
+      id: "ad-copy-prequalify",
+      severity: "warning",
+      title: `Ad copy missing price/investment filter on ${unprefilteredAds.length} active ad(s)`,
+      cause: `Active creatives (${unprefilteredAds.slice(0, 2).map((a) => a.name).join(", ")}) don't state price, EMI, or minimum investment upfront, attracting curiosity clicks.`,
+      evidence: `${unprefilteredAds.length} active ad(s) without price/budget qualifiers`,
+      fix: "Add starting price/EMI or minimum investment directly in the first 2 lines of primaryText and video captions.",
+    });
+  }
+
+  // 7. CRM lead quality check
+  if (leads.length >= 5) {
+    const lost = leads.filter((l) => l.status === "Lost").length;
+    const qual = leads.filter((l) => l.status === "Qualified" || l.status === "Converted").length;
+    if (lost > qual) {
+      issues.push({
+        id: "crm-lost-ratio",
+        severity: "warning",
+        title: `CRM shows more Lost (${lost}) than Qualified/Converted (${qual}) leads`,
+        cause: "Ad targeting or form/WhatsApp flow is capturing low-intent inquiries before filtering budget or location.",
+        evidence: `${lost} Lost vs ${qual} Qualified/Converted in CRM`,
+        fix: "Add 2–3 automated WhatsApp/Form qualifying questions (budget, product, city) and enable Higher Intent form review.",
+      });
+    }
+  }
+
+  const guideSteps: CplQualityGuideStep[] = [
+    {
+      step: 1,
+      title: "Consolidate overlapping campaigns & cut high-CPL bleeders",
+      action: highSpendBleeder
+        ? `Pause or trim ${highSpendBleeder.name} (${formatExactINR(highSpendBleeder.cpl)} CPL) and run 1 consolidated campaign per product instead of splitting budget across competing ad sets.`
+        : "Keep only 1–2 focused campaigns per offer/product to avoid bidding against yourself in the same city/state.",
+      expectedImpact: "-20% to -40% CPM & blended CPL",
+    },
+    {
+      step: 2,
+      title: "Pre-qualify buyers inside the ad copy & first 3 seconds",
+      action:
+        "State exact starting price/EMI, minimum investment (for business offers), and delivery city in the first 2 lines and video text overlay so non-buyers don't tap Call/Message.",
+      expectedImpact: "Cuts <20s call hang-ups & fake chats in half",
+    },
+    {
+      step: 3,
+      title: "Tighten age, placements & exclusions",
+      action:
+        "Narrow age from 18–65 to 25–55 (or 20–38 for hiring), turn OFF Audience Network (keep FB & IG Feed/Reels/Stories), and exclude past 30-day converters.",
+      expectedImpact: "+25% to +45% qualified lead rate",
+    },
+    {
+      step: 4,
+      title: "Match ad schedule & WhatsApp/Form filters to your sales team",
+      action:
+        "Run Call ads only during active sales calling hours (e.g. 9:30 AM – 8:00 PM IST) and add 3 quick-reply qualifier questions on WhatsApp / Higher Intent Lead Forms.",
+      expectedImpact: "Higher contact & conversion rate",
+    },
+  ];
+
+  const headline =
+    issues.length > 0
+      ? `Blended CPL is ${formatExactINR(blendedCpl)} (${totalResults} results across ${formatExactINR(totalSpend)} spend). Detected ${issues.length} CPL & lead-quality driver(s).`
+      : `Blended CPL is ${formatExactINR(blendedCpl)} across ${totalResults} results. Metrics look balanced—scale winners gradually by 15–20%.`;
+
+  const issueLines = issues.map(
+    (iss, idx) =>
+      `${idx + 1}. **${iss.title}**\n   - *Why:* ${iss.cause}\n   - *Fix:* ${iss.fix}`
+  );
+  const stepLines = guideSteps.map(
+    (s) => `${s.step}. **${s.title}:** ${s.action} *(${s.expectedImpact})*`
+  );
+
+  const summaryMarkdown = [
+    `**AI CPL & Lead Quality Diagnosis**`,
+    headline,
+    issues.length > 0 ? `\n**Why CPL Got Loose / Lead Quality Dropped:**\n${issueLines.join("\n")}` : "",
+    `\n**How to Solve It & Get Good Leads at Low CPL:**\n${stepLines.join("\n")}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return {
+    headline,
+    blendedCpl,
+    bestCampaignName: bestCamp?.name,
+    bestCampaignCpl: bestCamp?.cpl,
+    worstActiveName: worstActive?.name,
+    worstActiveCpl: worstActive?.cpl,
+    issues,
+    guideSteps,
+    summaryMarkdown,
+  };
 }
 
 export function buildWorkspaceAISnapshot(params: {
@@ -440,6 +739,12 @@ export function buildWorkspaceAISnapshot(params: {
   leads: Lead[];
 }): WorkspaceAISnapshot {
   const diag = analyzeCampaignDiagnostics(params.campaigns, []);
+  const qualityAudit = analyzeCplAndLeadQuality({
+    campaigns: params.campaigns,
+    adSets: params.adSets,
+    ads: params.ads,
+    leads: params.leads,
+  });
   return {
     dateRangeLabel: params.dateRangeLabel,
     accountsCount: params.accounts.length,
@@ -466,21 +771,33 @@ export function buildWorkspaceAISnapshot(params: {
       cpm: c.cpm,
       frequency: c.frequency,
       roas: c.roas,
+      ...(c.optimizationGoal ? { optimizationGoal: c.optimizationGoal } : {}),
+      ...(typeof c.qualifiedResults === "number" ? { qualifiedResults: c.qualifiedResults } : {}),
+      ...(typeof c.qualifiedCpl === "number" ? { qualifiedCpl: c.qualifiedCpl } : {}),
     })),
     adSets: params.adSets.slice(0, 20).map((s) => ({
       id: s.id,
       name: s.name,
       campaignName: s.campaignName,
       placement: s.placement,
+      ageRange: s.ageRange,
+      locations: s.locations,
+      optimizationGoal: s.optimizationGoal,
+      excludedAudiencesCount: s.excludedAudiencesCount,
       spent: s.spent,
       results: s.results,
       cpl: s.cpl,
       ctr: s.ctr,
+      ...(typeof s.qualifiedResults === "number" ? { qualifiedResults: s.qualifiedResults } : {}),
+      ...(typeof s.qualifiedCpl === "number" ? { qualifiedCpl: s.qualifiedCpl } : {}),
     })),
     ads: params.ads.slice(0, 20).map((a) => ({
       id: a.id,
       name: a.name,
       format: a.format,
+      cta: a.cta,
+      headline: a.headline,
+      primaryText: a.primaryText.slice(0, 180),
       spent: a.spent,
       leads: a.leads,
       ctr: a.ctr,
@@ -502,6 +819,16 @@ export function buildWorkspaceAISnapshot(params: {
       avgScore: diag.avgScore,
       fatigueCount: diag.fatigueCount,
     },
+    cplQualityAudit: {
+      headline: qualityAudit.headline,
+      issues: qualityAudit.issues.map((i) => ({
+        severity: i.severity,
+        title: i.title,
+        cause: i.cause,
+        fix: i.fix,
+      })),
+      guideSteps: qualityAudit.guideSteps.map((g) => `${g.title}: ${g.action}`),
+    },
   };
 }
 
@@ -520,7 +847,7 @@ export function buildLocalLiveReply(
   };
 } {
   const lower = prompt.toLowerCase();
-  const { campaigns, ads, diagnostics, accountsCount, dateRangeLabel } = snapshot;
+  const { campaigns, ads, diagnostics, accountsCount, dateRangeLabel, cplQualityAudit } = snapshot;
 
   if (campaigns.length === 0) {
     return {
@@ -536,6 +863,55 @@ export function buildLocalLiveReply(
   const highestCpl = withResults[withResults.length - 1];
   const zeroResultSpenders = campaigns.filter((c) => c.spent > 0 && c.results === 0);
   const topAd = [...ads].sort((a, b) => b.ctr - a.ctr)[0];
+
+  if (
+    lower.includes("loose") ||
+    lower.includes("why") ||
+    lower.includes("quality") ||
+    lower.includes("good lead") ||
+    lower.includes("solve") ||
+    lower.includes("analyse") ||
+    lower.includes("analyze")
+  ) {
+    const issueBullets = cplQualityAudit.issues
+      .map((i, idx) => `${idx + 1}. **${i.title}** — ${i.cause} *Fix:* ${i.fix}`)
+      .join("\n");
+    const stepBullets = cplQualityAudit.guideSteps.map((s, idx) => `${idx + 1}. ${s}`).join("\n");
+    const worstActive = [...campaigns]
+      .filter((c) => c.status === "Active" && c.results > 0 && c.spent > 0)
+      .sort((a, b) => b.cpl - a.cpl)[0];
+
+    return {
+      content: [
+        `**CPL & Lead Quality Analysis (${dateRangeLabel}):**`,
+        cplQualityAudit.headline,
+        issueBullets ? `\n**Why CPL Got Loose / Quality Dropped:**\n${issueBullets}` : "",
+        stepBullets ? `\n**How to Solve It & Get Good Leads at Low CPL:**\n${stepBullets}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      recommendation:
+        worstActive &&
+        diagnostics.blendedCpl > 0 &&
+        worstActive.cpl > diagnostics.blendedCpl * 1.4 &&
+        worstActive.dailyBudget > 100
+          ? {
+              estimateText: `Estimate: Pausing high-CPL bleeder ${worstActive.name} (${formatExactINR(worstActive.cpl)} CPL) stops ${formatExactINR(worstActive.dailyBudget)}/day in inefficient spend.`,
+              actionLabel: `Pause ${worstActive.name}`,
+              campaignId: worstActive.id,
+              actionType: "pause_campaign",
+            }
+          : bestByCpl && bestByCpl.dailyBudget > 0
+            ? {
+                estimateText: `Estimate: Scaling ${bestByCpl.name} (${formatExactINR(bestByCpl.cpl)} CPL) daily budget +15% to ${formatExactINR(roundCurrency(bestByCpl.dailyBudget * 1.15))}/day.`,
+                actionLabel: "Scale +15% on Meta",
+                campaignId: bestByCpl.id,
+                actionType: "update_budget",
+                suggestedDailyBudget: roundCurrency(bestByCpl.dailyBudget * 1.15),
+              }
+            : undefined,
+    };
+  }
 
   if (lower.includes("reel") || lower.includes("reduce") || lower.includes("guide")) {
     const cplGap =

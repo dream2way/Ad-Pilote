@@ -2,19 +2,39 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
 import {
   Clapperboard,
   Folder,
   Image as ImageIcon,
+  Loader2,
   Megaphone,
   Server,
   Upload,
   X,
 } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { useAuth } from "@/context/AuthContext";
+import { getFirebaseServices, isFirebaseConfigured } from "@/lib/firebase/config";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
 import type { MediaAsset } from "@/lib/types";
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readSmallImageDataUrl(file: File): Promise<string | undefined> {
+  if (!file.type.startsWith("image/") || file.size > 300 * 1024) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : undefined);
+    reader.onerror = () => resolve(undefined);
+    reader.readAsDataURL(file);
+  });
+}
 
 function parseSizeToGB(sizeStr: string): number {
   const num = parseFloat(sizeStr);
@@ -24,10 +44,14 @@ function parseSizeToGB(sizeStr: string): number {
 }
 
 export default function MediaLibraryPage() {
-  const { filteredMediaAssets, mediaAssets, clients, addMediaAsset } =
+  const { user } = useAuth();
+  const { filteredMediaAssets, mediaAssets, clients, addMediaAsset, showToast } =
     useAdPilot();
 
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [fileSizeLabel, setFileSizeLabel] = useState("");
+  const [uploading, setUploading] = useState(false);
   const [filename, setFilename] = useState("");
   const [clientId, setClientId] = useState(clients[0]?.id ?? "default");
   const [assetType, setAssetType] = useState<MediaAsset["type"]>("Video");
@@ -59,16 +83,88 @@ export default function MediaLibraryPage() {
     };
   }, [filteredMediaAssets]);
 
-  const handleUpload = (e: React.FormEvent) => {
+  const handleFilePicked = (file: File | null) => {
+    setSelectedFile(file);
+    if (!file) {
+      setFileSizeLabel("");
+      return;
+    }
+    setFilename(file.name);
+    setFileSizeLabel(formatFileSize(file.size));
+    const isVideo = file.type.startsWith("video/");
+    setAssetType(isVideo ? "Video" : "Image");
+
+    const objectUrl = URL.createObjectURL(file);
+    if (isVideo) {
+      const video = document.createElement("video");
+      video.preload = "metadata";
+      video.onloadedmetadata = () => {
+        if (video.videoWidth && video.videoHeight) {
+          setDimensions(`${video.videoWidth}×${video.videoHeight}`);
+        }
+        URL.revokeObjectURL(objectUrl);
+      };
+      video.onerror = () => URL.revokeObjectURL(objectUrl);
+      video.src = objectUrl;
+    } else if (file.type.startsWith("image/")) {
+      const img = new window.Image();
+      img.onload = () => {
+        if (img.naturalWidth && img.naturalHeight) {
+          setDimensions(`${img.naturalWidth}×${img.naturalHeight}`);
+        }
+        URL.revokeObjectURL(objectUrl);
+      };
+      img.onerror = () => URL.revokeObjectURL(objectUrl);
+      img.src = objectUrl;
+    } else {
+      URL.revokeObjectURL(objectUrl);
+    }
+  };
+
+  const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!filename.trim()) return;
+    if (!filename.trim() || uploading) return;
     const client = clients.find((c) => c.id === clientId) ?? clients[0];
     const resolvedClientId = client?.id ?? "default";
     const resolvedClientName = client?.name ?? "General";
     const cleanDimensions =
       dimensions.trim() || (assetType === "Video" ? "1080×1920" : "1080×1080");
     const parsedVersion = Math.max(1, parseInt(version, 10) || 1);
-    const size = assetType === "Video" ? "14.2 MB" : assetType === "Carousel" ? "4.8 MB" : "2.4 MB";
+    const size =
+      fileSizeLabel ||
+      (assetType === "Video" ? "14.2 MB" : assetType === "Carousel" ? "4.8 MB" : "2.4 MB");
+
+    setUploading(true);
+    let previewUrl: string | undefined;
+    let storagePath: string | undefined;
+
+    try {
+      if (selectedFile) {
+        const services = isFirebaseConfigured() ? getFirebaseServices() : null;
+        if (services?.storage && user?.uid) {
+          const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+          storagePath = `media/${user.uid}/${Date.now()}_${safeName}`;
+          const fileRef = storageRef(services.storage, storagePath);
+          await uploadBytes(fileRef, selectedFile, {
+            contentType: selectedFile.type || undefined,
+          });
+          previewUrl = await getDownloadURL(fileRef);
+        } else {
+          previewUrl = await readSmallImageDataUrl(selectedFile);
+        }
+      }
+    } catch (err) {
+      showToast(
+        "Storage upload skipped",
+        err instanceof Error ? err.message : "Saved asset metadata locally.",
+        "warning"
+      );
+      if (selectedFile) {
+        previewUrl = await readSmallImageDataUrl(selectedFile);
+      }
+    } finally {
+      setUploading(false);
+    }
 
     addMediaAsset({
       filename: filename.trim(),
@@ -85,8 +181,12 @@ export default function MediaLibraryPage() {
       campaignName: "Unassigned",
       cpl: 0,
       performanceLabel: "New",
+      ...(previewUrl ? { previewUrl } : {}),
+      ...(storagePath ? { storagePath } : {}),
     });
 
+    setSelectedFile(null);
+    setFileSizeLabel("");
     setFilename("");
     setVersion("1");
     setUploadOpen(false);
@@ -150,8 +250,26 @@ export default function MediaLibraryPage() {
             className="group flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
           >
             <div>
-              <div className="flex h-36 items-center justify-center rounded-lg bg-slate-50 text-[#1456db] transition group-hover:bg-blue-50/70 dark:bg-slate-800/70 dark:text-blue-400 dark:group-hover:bg-slate-800">
-                <Clapperboard className="h-8 w-8" />
+              <div className="flex h-36 items-center justify-center overflow-hidden rounded-lg bg-slate-50 text-[#1456db] transition group-hover:bg-blue-50/70 dark:bg-slate-800/70 dark:text-blue-400 dark:group-hover:bg-slate-800">
+                {asset.previewUrl ? (
+                  asset.type === "Video" ? (
+                    <video
+                      src={asset.previewUrl}
+                      muted
+                      playsInline
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={asset.previewUrl}
+                      alt={asset.filename}
+                      className="h-full w-full object-cover"
+                    />
+                  )
+                ) : (
+                  <Clapperboard className="h-8 w-8" />
+                )}
               </div>
               <div className="mt-3 truncate text-xs font-semibold text-slate-900 dark:text-white">
                 {asset.filename}
@@ -193,6 +311,23 @@ export default function MediaLibraryPage() {
             </div>
 
             <div className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Select File (Image or Video — optional)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  onChange={(e) => handleFilePicked(e.target.files?.[0] ?? null)}
+                  className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50/70 px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-[#1456db] file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1148b8] dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-300"
+                />
+                {fileSizeLabel ? (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Measured size: {fileSizeLabel} · Resolution: {dimensions}
+                  </p>
+                ) : null}
+              </div>
+
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Asset Filename *
@@ -282,9 +417,11 @@ export default function MediaLibraryPage() {
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-[#1456db] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1148b8]"
+                disabled={uploading}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1456db] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1148b8] disabled:opacity-60"
               >
-                Upload Media
+                {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                <span>{uploading ? "Uploading..." : "Upload Media"}</span>
               </button>
             </div>
           </form>

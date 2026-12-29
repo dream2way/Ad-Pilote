@@ -10,7 +10,14 @@ import {
   writePlatformLog,
 } from "./shared";
 
-export { billingWebhook, platformAdmin, telemetryIngest } from "./admin";
+export {
+  billingWebhook,
+  platformAdmin,
+  platformMaintenance,
+  telemetryIngest,
+  tenantBilling,
+} from "./admin";
+export { metaLeadWebhook, sendWorkspaceEmail } from "./webhooks";
 
 ensureAdminApp();
 
@@ -107,7 +114,7 @@ export const aiAnalyst = onRequest(
       return;
     }
 
-    const callerPlan = await getUserPlanId(callerUid);
+    const callerPlan = await getUserPlanId(callerUid, callerEmail);
     const effectiveDailyLimit =
       aiConfig.tierDailyLimits?.[callerPlan] ?? aiConfig.maxQueriesPerUserPerDay;
 
@@ -118,7 +125,10 @@ export const aiAnalyst = onRequest(
       .where("dayKey", "==", todayKey)
       .get()
       .catch(() => null);
-    if (dailyUsageSnap && dailyUsageSnap.size >= effectiveDailyLimit) {
+    const successfulCountToday = dailyUsageSnap
+      ? dailyUsageSnap.docs.filter((d) => d.data()?.status === "ok").length
+      : 0;
+    if (successfulCountToday >= effectiveDailyLimit) {
       await recordAiUsageEvent({
         uid: callerUid,
         email: callerEmail,
@@ -209,13 +219,14 @@ export const aiAnalyst = onRequest(
           ].join("\n")
         : [
             "You are AdPilot AI, a senior Meta Ads strategist and performance analyst.",
-            "Use ONLY the exact campaign, ad set, ad, daily trend, and diagnostic numbers present in workspaceContext.",
+            "Use ONLY the exact campaign, ad set, ad, daily trend, cplQualityAudit, and diagnostic numbers present in workspaceContext.",
             "Format currency in Indian Rupees (₹) with 2 decimal places when fractional (e.g. ₹9.75, ₹4,600.50).",
             "Never invent campaigns, metrics, or spend numbers that are not in workspaceContext.",
-            "When the user asks for overall analysis, creative guidance, or how to lower CPL (such as for a Reel video):",
-            "- Give a clear, actionable breakdown using line breaks (\\n) and numbered/bulleted steps.",
-            "- Compare top vs underperforming campaigns/ads from workspaceContext with exact numbers.",
-            "- Provide specific, practical Meta Ads & Reel creative advice (first 3-second hooks, 9:16 safe zones, CBO vs ad set budget, audience/CTA tweaks).",
+            "When the user asks why CPL got loose/high, why lead quality dropped, or how to get good-quality leads at low CPL:",
+            "- First explain the exact root causes using workspaceContext.cplQualityAudit, campaign CTR/CPM/frequency, qualifiedResults/qualifiedCpl (20s+ connected calls or engaged WhatsApp depth), adSets (ageRange, locations, excludedAudiencesCount, placement), and ads (cta, primaryText).",
+            "- Highlight any high-hang-up or shallow-chat gaps (raw CPL vs qualifiedCpl), duplicate overlapping campaigns in the same region, broad 18-65 age/missing exclusions/Advantage+ placement leaks, and paused low-CPL winners.",
+            "- Give a numbered step-by-step fix plan covering: which campaigns to pause/consolidate/scale, age-range tightening, turning off Audience Network, adding price/minimum-investment pre-qualifiers in ad copy & first 3s video hooks, sales-hour dayparting, and WhatsApp/Higher-Intent Lead Form qualifier questions.",
+            "- Use clean line breaks (\\n) and **bold** metrics.",
             "Respond strictly as JSON matching this schema:",
             "{",
             '  "reply": "Clear structured markdown answer with **bold** metrics and \\n line breaks",',

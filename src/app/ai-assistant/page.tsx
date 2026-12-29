@@ -8,6 +8,7 @@ import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { cn } from "@/lib/format";
 
 const QUICK_PROMPTS = [
+  "Why is CPL loose & how to get good leads at low CPL?",
   "Analyse overall performance",
   "How to reduce CPL on next Reel video?",
   "Find best-performing campaign",

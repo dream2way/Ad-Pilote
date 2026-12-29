@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo } from "react";
-import { MapPin, PieChart, Smartphone, Users } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { MapPin, PieChart, RefreshCw, Smartphone, Users } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -9,11 +9,68 @@ import { PaginationBar } from "@/components/ui/PaginationBar";
 import { AnalyticsHeader } from "@/components/AnalyticsHeader";
 import { AnalyticsTrendCard } from "@/components/AnalyticsTrendCard";
 import { downloadCSV, formatExactINR, formatIndianNumber, roundCurrency } from "@/lib/format";
+import {
+  fetchMetaAudienceBreakdowns,
+  type MetaAudienceBreakdownResult,
+} from "@/lib/meta/client";
 
 export default function AudienceAnalyticsPage() {
-  const { filteredAdSets, showToast } = useAdPilot();
+  const { filteredAdSets, filteredAccounts, getActiveMetaCredentials, showToast } = useAdPilot();
+  const [liveBreakdown, setLiveBreakdown] = useState<MetaAudienceBreakdownResult | null>(null);
+  const [loadingLive, setLoadingLive] = useState(false);
 
-  const segments = useMemo(() => {
+  const loadLiveBreakdowns = async (manual = false) => {
+    const { accessToken } = getActiveMetaCredentials();
+    const accountIds = filteredAccounts.map((a) => a.id).filter(Boolean);
+    if (!accessToken || accountIds.length === 0) {
+      if (manual) {
+        showToast(
+          "Meta token not connected",
+          "Connect a Meta Ad Account to fetch age, gender & placement breakdowns.",
+          "warning"
+        );
+      }
+      return;
+    }
+    setLoadingLive(true);
+    try {
+      const data = await fetchMetaAudienceBreakdowns(accountIds, accessToken);
+      setLiveBreakdown(data);
+      if (manual) {
+        showToast(
+          "Live Meta breakdowns synced",
+          `Loaded ${data.segments.length} demographic segment(s).`
+        );
+      }
+    } catch (err) {
+      if (manual) {
+        showToast(
+          "Meta breakdown sync failed",
+          err instanceof Error ? err.message : "Could not load Meta audience insights.",
+          "warning"
+        );
+      }
+    } finally {
+      setLoadingLive(false);
+    }
+  };
+
+  useEffect(() => {
+    const { accessToken } = getActiveMetaCredentials();
+    const accountIds = filteredAccounts.map((a) => a.id).filter(Boolean);
+    if (!accessToken || accountIds.length === 0) return;
+    let cancelled = false;
+    void fetchMetaAudienceBreakdowns(accountIds, accessToken)
+      .then((data) => {
+        if (!cancelled && data.segments.length > 0) setLiveBreakdown(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [filteredAccounts, getActiveMetaCredentials]);
+
+  const fallbackSegments = useMemo(() => {
     const grouped = new Map<
       string,
       { segment: string; reach: number; spend: number; leads: number; clicks: number }
@@ -45,6 +102,11 @@ export default function AudienceAnalyticsPage() {
       }))
       .sort((a, b) => b.leads - a.leads || b.spend - a.spend);
   }, [filteredAdSets]);
+
+  const segments =
+    liveBreakdown && liveBreakdown.segments.length > 0
+      ? liveBreakdown.segments
+      : fallbackSegments;
 
   const { topAgeGroup, topCity, advantageShare, igFbSplit } = useMemo(() => {
     const ageSpend = new Map<string, number>();
@@ -87,16 +149,25 @@ export default function AudienceAnalyticsPage() {
     }
 
     const bestAge =
-      Array.from(ageSpend.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
+      liveBreakdown && liveBreakdown.segments.length > 0
+        ? liveBreakdown.segments[0].segment
+        : (Array.from(ageSpend.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—");
     const bestCity =
       Array.from(citySpend.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
+
+    const useLiveReach = liveBreakdown && liveBreakdown.totalReach > 0;
+    const effectiveReach = useLiveReach ? liveBreakdown.totalReach : totalReach;
+    const effectiveMobileReach = useLiveReach ? liveBreakdown.reelsStoriesReach : mobileOrFeedReach;
     const placementCoverage =
-      totalReach > 0 ? `${((mobileOrFeedReach / totalReach) * 100).toFixed(1)}%` : "0.0%";
-    const splitTotal = igSpend + fbSpend;
+      effectiveReach > 0 ? `${((effectiveMobileReach / effectiveReach) * 100).toFixed(1)}%` : "0.0%";
+
+    const effectiveIg = liveBreakdown && (liveBreakdown.igSpend + liveBreakdown.fbSpend) > 0 ? liveBreakdown.igSpend : igSpend;
+    const effectiveFb = liveBreakdown && (liveBreakdown.igSpend + liveBreakdown.fbSpend) > 0 ? liveBreakdown.fbSpend : fbSpend;
+    const splitTotal = effectiveIg + effectiveFb;
     const splitLabel =
       splitTotal > 0
-        ? `${Math.round((igSpend / splitTotal) * 100)}% / ${Math.round(
-            (fbSpend / splitTotal) * 100
+        ? `${Math.round((effectiveIg / splitTotal) * 100)}% / ${Math.round(
+            (effectiveFb / splitTotal) * 100
           )}%`
         : "—";
 
@@ -106,7 +177,7 @@ export default function AudienceAnalyticsPage() {
       advantageShare: placementCoverage,
       igFbSplit: splitLabel,
     };
-  }, [filteredAdSets]);
+  }, [filteredAdSets, liveBreakdown]);
 
   const handleExport = () => {
     downloadCSV(
@@ -176,13 +247,26 @@ export default function AudienceAnalyticsPage() {
       />
 
       <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-100 p-5 dark:border-slate-800">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-            Demographic &amp; City Performance
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Detailed breakdown for selected Meta reporting dimension.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-5 dark:border-slate-800">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              Demographic &amp; City Performance
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {liveBreakdown && liveBreakdown.segments.length > 0
+                ? "Live Meta Graph age, gender & publisher_platform breakdown insights."
+                : "Detailed breakdown from Meta ad sets (connect live token for age × gender insights)."}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={loadingLive}
+            onClick={() => void loadLiveBreakdowns(true)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingLive ? "animate-spin" : ""}`} />
+            <span>{loadingLive ? "Syncing..." : "Sync Breakdowns"}</span>
+          </button>
         </div>
 
         <div className="overflow-x-auto">

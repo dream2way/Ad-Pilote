@@ -54,6 +54,18 @@ export default function MediaAssetDetailsPage() {
   const version = asset.version ?? 1;
 
   const handleDownload = () => {
+    if (asset.previewUrl) {
+      const link = document.createElement("a");
+      link.href = asset.previewUrl;
+      link.target = "_blank";
+      link.setAttribute("download", asset.filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast("Download started", `${asset.filename} (${asset.size}).`);
+      return;
+    }
+
     const content = [
       `AdPilot Media Asset Summary`,
       `Filename: ${asset.filename}`,
@@ -127,23 +139,38 @@ export default function MediaAssetDetailsPage() {
 
       <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,440px)_1fr]">
-          <button
-            type="button"
-            onClick={() => setIsPlaying((prev) => !prev)}
-            aria-label={isPlaying ? "Pause asset preview" : "Play asset preview"}
-            className="flex h-56 w-full flex-col items-center justify-center gap-2 rounded-xl bg-slate-50 text-[#1456db] transition hover:bg-blue-50/70 dark:bg-slate-800/70 dark:text-blue-400 dark:hover:bg-slate-800"
-          >
-            {isPlaying ? (
-              <>
-                <PauseCircle className="h-10 w-10" />
-                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Previewing {asset.filename}
-                </span>
-              </>
-            ) : (
-              <PlayCircle className="h-10 w-10" />
-            )}
-          </button>
+          {asset.previewUrl ? (
+            <div className="flex h-56 w-full items-center justify-center overflow-hidden rounded-xl bg-slate-950/95">
+              {asset.type === "Video" ? (
+                <video src={asset.previewUrl} controls className="h-full w-full object-contain" />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={asset.previewUrl}
+                  alt={asset.filename}
+                  className="h-full w-full object-contain"
+                />
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsPlaying((prev) => !prev)}
+              aria-label={isPlaying ? "Pause asset preview" : "Play asset preview"}
+              className="flex h-56 w-full flex-col items-center justify-center gap-2 rounded-xl bg-slate-50 text-[#1456db] transition hover:bg-blue-50/70 dark:bg-slate-800/70 dark:text-blue-400 dark:hover:bg-slate-800"
+            >
+              {isPlaying ? (
+                <>
+                  <PauseCircle className="h-10 w-10" />
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Previewing {asset.filename}
+                  </span>
+                </>
+              ) : (
+                <PlayCircle className="h-10 w-10" />
+              )}
+            </button>
+          )}
 
           <div className="pt-0.5">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">

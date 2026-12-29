@@ -4,7 +4,7 @@ import { getLocalAiAuditRuns, getLocalMetaTelemetry } from "@/lib/telemetry/clie
 export type PlatformUserRole = "Org Owner" | "Agency Manager" | "Analyst" | "Client User";
 export type PlatformUserStatus = "Active" | "Suspended";
 export type SubscriptionTier = "Starter Tier" | "Pro Tier" | "Agency Suite";
-export type SubscriptionStatus = "Active" | "Trialing" | "Past Due" | "Suspended";
+export type SubscriptionStatus = "Active" | "Trialing" | "Past Due" | "Suspended" | "Canceled";
 
 export interface PlatformUserRecord {
   id: string;
@@ -36,6 +36,7 @@ export interface TenantOrganizationRecord {
   aiThreadsCount: number;
   seatLimit: number;
   metaAccountLimit: number;
+  clientLimit?: number;
   renewalDate: string;
   billingProvider: "Manual" | "Stripe" | "Razorpay";
   externalSubId?: string;
@@ -67,6 +68,43 @@ export interface TenantOrganizationRecord {
     results: number;
   }>;
   updatedAt?: string;
+}
+
+export interface ArchivedWorkspaceSummary {
+  uid: string;
+  name: string;
+  updatedAt?: string;
+}
+
+export interface WorkspaceInspectorPayload {
+  uid: string;
+  archivedFromAdmin: boolean;
+  selectedAgency: string;
+  subscriptionPlan: string;
+  updatedAt?: string;
+  counts: {
+    clients: number;
+    adAccounts: number;
+    campaigns: number;
+    leads: number;
+    teamMembers: number;
+    automationRules: number;
+    aiThreads: number;
+  };
+  automationRules: Array<{
+    id?: string;
+    name?: string;
+    status?: string;
+    safetyMode?: string;
+    executions?: number;
+  }>;
+  recentSecurityLogs: Array<{
+    id?: string;
+    timestamp?: string;
+    actor?: string;
+    event?: string;
+    severity?: string;
+  }>;
 }
 
 export interface TenantSubscriptionRecord {
@@ -557,12 +595,72 @@ export async function fetchTenantOrganizations(): Promise<TenantOrganizationReco
   return readLocalStore().organizations;
 }
 
+export async function fetchTenantOrganizationsDirectory(): Promise<{
+  organizations: TenantOrganizationRecord[];
+  archivedWorkspaces: ArchivedWorkspaceSummary[];
+}> {
+  if (canUseCloudAdminApi()) {
+    const res = await callAdminApi<{
+      organizations: TenantOrganizationRecord[];
+      archivedWorkspaces?: ArchivedWorkspaceSummary[];
+    }>("GET", "organizations");
+    return {
+      organizations: res.organizations ?? [],
+      archivedWorkspaces: res.archivedWorkspaces ?? [],
+    };
+  }
+  return {
+    organizations: readLocalStore().organizations,
+    archivedWorkspaces: [],
+  };
+}
+
+export async function inspectTenantWorkspace(
+  uid: string
+): Promise<WorkspaceInspectorPayload | null> {
+  if (!uid) return null;
+  if (canUseCloudAdminApi()) {
+    return callAdminApi<WorkspaceInspectorPayload>("GET", "workspace_inspector", { uid });
+  }
+  const org = readLocalStore().organizations.find((o) => o.ownerUid === uid || o.id === uid);
+  if (!org) return null;
+  return {
+    uid: org.ownerUid || org.id,
+    archivedFromAdmin: false,
+    selectedAgency: org.name,
+    subscriptionPlan: org.planId,
+    updatedAt: org.updatedAt,
+    counts: {
+      clients: org.clientsCount,
+      adAccounts: org.metaAccountsCount,
+      campaigns: org.campaignsCount,
+      leads: org.leadsCount,
+      teamMembers: org.usersCount,
+      automationRules: 0,
+      aiThreads: org.aiThreadsCount,
+    },
+    automationRules: [],
+    recentSecurityLogs: [],
+  };
+}
+
+export async function restoreTenantOrganization(input: {
+  uid: string;
+  name?: string;
+  plan?: SubscriptionTier;
+}): Promise<void> {
+  if (canUseCloudAdminApi()) {
+    await callAdminApi("POST", "restore_organization", input);
+  }
+}
+
 export async function createTenantOrganization(input: {
   name: string;
   ownerEmail: string;
   plan: SubscriptionTier;
   seatLimit: number;
   metaAccountLimit: number;
+  clientLimit?: number;
   status: SubscriptionStatus;
 }): Promise<void> {
   if (canUseCloudAdminApi()) {
@@ -586,6 +684,7 @@ export async function createTenantOrganization(input: {
     aiThreadsCount: 0,
     seatLimit: input.seatLimit,
     metaAccountLimit: input.metaAccountLimit,
+    clientLimit: input.clientLimit ?? 25,
     renewalDate: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
     billingProvider: "Manual",
     clientsSummary: [],
@@ -611,6 +710,7 @@ export async function updateTenantOrganization(input: {
   status?: SubscriptionStatus;
   seatLimit?: number;
   metaAccountLimit?: number;
+  clientLimit?: number;
 }): Promise<void> {
   if (canUseCloudAdminApi()) {
     await callAdminApi("POST", "update_organization", input);
@@ -628,6 +728,7 @@ export async function updateTenantOrganization(input: {
           ...(typeof input.metaAccountLimit === "number"
             ? { metaAccountLimit: input.metaAccountLimit }
             : {}),
+          ...(typeof input.clientLimit === "number" ? { clientLimit: input.clientLimit } : {}),
           updatedAt: new Date().toISOString(),
         }
       : o
@@ -684,7 +785,8 @@ export async function fetchPlatformSubscriptions(): Promise<{
       tier: o.plan,
       planId: o.planId,
       renewalDate: o.renewalDate,
-      status: o.status === "Suspended" ? "Past Due" : o.status,
+      status:
+        o.status === "Suspended" || o.status === "Canceled" ? "Past Due" : o.status,
       billingProvider: o.billingProvider,
       externalSubId: o.externalSubId,
     })),

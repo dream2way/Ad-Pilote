@@ -1,9 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, CreditCard, Download } from "lucide-react";
+import { CheckCircle2, CreditCard, Download, X } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
+import { downloadInvoicePdf } from "@/lib/billing/pdf";
 import { formatINR } from "@/lib/format";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -23,8 +24,23 @@ export default function BillingPlansPage() {
     subscriptionPlan,
     organizationQuota,
     tenantInvoices,
+    workspacePreferences,
+    updateWorkspacePreferences,
     showToast,
   } = useAdPilot();
+
+  const [billingModalOpen, setBillingModalOpen] = useState(false);
+  const [paymentLabelDraft, setPaymentLabelDraft] = useState(
+    workspacePreferences?.paymentMethodLabel ?? ""
+  );
+  const [gstinDraft, setGstinDraft] = useState(workspacePreferences?.gstin ?? "");
+  const [billingEmailDraft, setBillingEmailDraft] = useState(
+    workspacePreferences?.billingEmail ?? ""
+  );
+
+  const savedPaymentMethod = workspacePreferences?.paymentMethodLabel?.trim() ?? "";
+  const savedGstin = workspacePreferences?.gstin?.trim() ?? "";
+  const savedBillingEmail = workspacePreferences?.billingEmail?.trim() ?? "";
 
   const invoices = tenantInvoices.map((inv) => ({
     id: inv.invoiceNumber || inv.id,
@@ -75,7 +91,10 @@ export default function BillingPlansPage() {
           <ul className="mt-4 space-y-2 text-xs text-slate-700 dark:text-slate-300">
             <li className="flex items-center gap-2">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              <span>{clients.length} client workspace(s) active</span>
+              <span>
+                {clients.filter((c) => !c.hidden).length}
+                {organizationQuota ? ` / ${organizationQuota.clientLimit}` : ""} client workspace(s) active
+              </span>
             </li>
             <li className="flex items-center gap-2">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
@@ -101,18 +120,30 @@ export default function BillingPlansPage() {
           <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/50">
             <div>
               <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                No payment method added
+                {savedPaymentMethod || "No payment method added"}
               </div>
               <div className="mt-0.5 text-[11px] text-slate-500">
-                Add a billing card or UPI mandate when upgrading to a paid tier.
+                {savedPaymentMethod || savedGstin || savedBillingEmail
+                  ? [
+                      savedGstin ? `GSTIN: ${savedGstin}` : null,
+                      savedBillingEmail ? `Invoices -> ${savedBillingEmail}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Billing profile saved for tax invoices."
+                  : "Add a billing card, UPI reference, or GSTIN for tax invoices."}
               </div>
             </div>
             <button
               type="button"
-              onClick={() => showToast("Add payment method", "Connect billing in Workspace Settings.")}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              onClick={() => {
+                setPaymentLabelDraft(savedPaymentMethod);
+                setGstinDraft(savedGstin);
+                setBillingEmailDraft(savedBillingEmail);
+                setBillingModalOpen(true);
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              Add Method
+              {savedPaymentMethod ? "Edit Details" : "Add Method"}
             </button>
           </div>
         </div>
@@ -169,11 +200,23 @@ export default function BillingPlansPage() {
                   <td className="px-5 py-3.5 text-right">
                     <button
                       type="button"
-                      onClick={() => showToast(`Downloaded ${inv.id}.pdf (Prototype)`)}
+                      onClick={() => {
+                        downloadInvoicePdf({
+                          invoiceId: inv.id,
+                          agencyName: selectedAgency,
+                          billingDate: inv.date,
+                          planName: inv.plan,
+                          amountLabel: inv.amount,
+                          status: inv.status,
+                          gstin: savedGstin || undefined,
+                          billingEmail: savedBillingEmail || undefined,
+                        });
+                        showToast(`Downloaded ${inv.id}.pdf`, `${inv.plan} · ${inv.date}`);
+                      }}
                       className="inline-flex items-center gap-1 font-semibold text-[#1456db] hover:underline dark:text-blue-400"
                     >
                       <Download className="h-3 w-3" />
-                      <span>Download</span>
+                      <span>Download PDF</span>
                     </button>
                   </td>
                 </tr>
@@ -182,6 +225,88 @@ export default function BillingPlansPage() {
           </table>
         </div>
       </div>
+
+      {billingModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateWorkspacePreferences({
+                paymentMethodLabel: paymentLabelDraft.trim(),
+                gstin: gstinDraft.trim().toUpperCase(),
+                billingEmail: billingEmailDraft.trim(),
+              });
+              setBillingModalOpen(false);
+              showToast("Billing profile saved", "Tax invoice details updated for your workspace.");
+            }}
+            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Billing Profile &amp; Payment Reference
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBillingModalOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                  Payment Method Label (Card / UPI)
+                </label>
+                <input
+                  value={paymentLabelDraft}
+                  onChange={(e) => setPaymentLabelDraft(e.target.value)}
+                  placeholder="e.g., HDFC Corporate Visa •••• 4242 or agency@upi"
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                  Customer GSTIN (for PDF tax invoices)
+                </label>
+                <input
+                  value={gstinDraft}
+                  onChange={(e) => setGstinDraft(e.target.value)}
+                  placeholder="e.g., 27AABCU9603R1ZM"
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs uppercase text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                  Billing / Accounts Email
+                </label>
+                <input
+                  type="email"
+                  value={billingEmailDraft}
+                  onChange={(e) => setBillingEmailDraft(e.target.value)}
+                  placeholder="accounts@agency.in"
+                  className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                />
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBillingModalOpen(false)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#1456db] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1148b8]"
+              >
+                Save Billing Details
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </div>
   );
 }
