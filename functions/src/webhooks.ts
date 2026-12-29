@@ -7,6 +7,8 @@ import {
   writePlatformLog,
 } from "./shared";
 
+const META_GRAPH_VERSION = "v21.0";
+
 interface MetaWebhookChangeValue {
   leadgen_id?: string;
   page_id?: string;
@@ -35,6 +37,275 @@ interface MetaWebhookPayload {
   campaignName?: string;
   clientName?: string;
   pageId?: string;
+}
+
+interface WorkspaceWhatsAppAlerts {
+  enabled?: boolean;
+  provider?: "meta_cloud" | "webhook";
+  phoneNumberId?: string;
+  accessToken?: string;
+  templateName?: string;
+  templateLanguage?: string;
+  webhookUrl?: string;
+  recipientPhone?: string;
+  notifyEveryNLeads?: number;
+  includeLeadDetails?: boolean;
+}
+
+interface WorkspacePageRef {
+  id?: string;
+  name?: string;
+  accessToken?: string;
+}
+
+interface WorkspaceClientRef {
+  id?: string;
+  name?: string;
+  phone?: string;
+  hidden?: boolean;
+}
+
+interface WorkspaceAdAccountRef {
+  id?: string;
+  clientId?: string;
+  assets?: Array<{ identifier?: string }>;
+}
+
+interface WorkspaceDocState {
+  clients?: WorkspaceClientRef[];
+  adAccounts?: WorkspaceAdAccountRef[];
+  leads?: Array<Record<string, unknown>>;
+  integrationSettings?: {
+    metaAccessToken?: string;
+    metaPages?: WorkspacePageRef[];
+    whatsappAlerts?: WorkspaceWhatsAppAlerts;
+  };
+}
+
+interface LeadFieldEntry {
+  name?: string;
+  values?: string[];
+}
+
+function normalizeWhatsAppPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  // Default 10-digit Indian mobile numbers to 91 country code if none given
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+function extractLeadFields(fieldData?: LeadFieldEntry[]): {
+  name: string;
+  phone: string;
+  email: string;
+  summaryNotes: string;
+} {
+  let name = "";
+  let phone = "";
+  let email = "";
+  const extra: string[] = [];
+
+  for (const field of fieldData ?? []) {
+    const key = (field.name ?? "").toLowerCase();
+    const val = (field.values ?? []).filter(Boolean).join(", ").trim();
+    if (!val) continue;
+    if (!name && (key.includes("full_name") || key === "name" || key.includes("first_name"))) {
+      name = val;
+    } else if (!phone && (key.includes("phone") || key.includes("mobile") || key.includes("contact"))) {
+      phone = val;
+    } else if (!email && key.includes("email")) {
+      email = val;
+    } else {
+      extra.push(`${field.name}: ${val}`);
+    }
+  }
+
+  return { name, phone, email, summaryNotes: extra.join(" | ") };
+}
+
+async function fetchMetaLeadDetails(
+  leadgenId: string,
+  token: string
+): Promise<{
+  name: string;
+  phone: string;
+  email: string;
+  campaignName: string;
+  summaryNotes: string;
+} | null> {
+  if (!token || !leadgenId || leadgenId.startsWith("wh-") || leadgenId.startsWith("lead-wh-")) {
+    return null;
+  }
+  try {
+    const resp = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(leadgenId)}?fields=created_time,field_data,ad_name,campaign_name,form_id`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as {
+      field_data?: LeadFieldEntry[];
+      campaign_name?: string;
+      ad_name?: string;
+    };
+    const parsed = extractLeadFields(json.field_data);
+    return {
+      ...parsed,
+      campaignName: json.campaign_name?.trim() || json.ad_name?.trim() || "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildWhatsAppMessageText(params: {
+  clientName: string;
+  totalLeads: number;
+  leadName?: string;
+  leadPhone?: string;
+  campaignName?: string;
+  includeLeadDetails?: boolean;
+}): string {
+  const lines = [
+    `Hi ${params.clientName},`,
+    `Your ${params.campaignName || "Meta Lead"} campaign has received ${params.totalLeads} lead${params.totalLeads === 1 ? "" : "s"} so far.`,
+  ];
+  if (params.includeLeadDetails !== false && (params.leadName || params.leadPhone)) {
+    lines.push(
+      `Latest Lead (#${params.totalLeads}):`,
+      `Name: ${params.leadName || "N/A"}`,
+      `Phone: ${params.leadPhone || "N/A"}`
+    );
+  }
+  return lines.join("\n");
+}
+
+async function dispatchWhatsAppAlert(params: {
+  config: WorkspaceWhatsAppAlerts;
+  fallbackMetaToken?: string;
+  recipientPhone: string;
+  clientName: string;
+  totalLeads: number;
+  leadName?: string;
+  leadPhone?: string;
+  leadEmail?: string;
+  campaignName?: string;
+}): Promise<{ sent: boolean; provider: string; reason?: string }> {
+  const toDigits = normalizeWhatsAppPhone(params.recipientPhone);
+  if (!toDigits) {
+    return { sent: false, provider: params.config.provider ?? "meta_cloud", reason: "No client WhatsApp phone number configured." };
+  }
+
+  const messageText = buildWhatsAppMessageText({
+    clientName: params.clientName,
+    totalLeads: params.totalLeads,
+    leadName: params.leadName,
+    leadPhone: params.leadPhone,
+    campaignName: params.campaignName,
+    includeLeadDetails: params.config.includeLeadDetails,
+  });
+
+  const provider = params.config.provider === "webhook" ? "webhook" : "meta_cloud";
+
+  if (provider === "webhook") {
+    const webhookUrl = params.config.webhookUrl?.trim() || process.env.WHATSAPP_WEBHOOK_URL?.trim();
+    if (!webhookUrl) {
+      return { sent: false, provider: "webhook", reason: "No WhatsApp provider webhook URL configured." };
+    }
+    const resp = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({
+        to: toDigits,
+        clientName: params.clientName,
+        totalLeads: params.totalLeads,
+        leadName: params.leadName ?? "",
+        leadPhone: params.leadPhone ?? "",
+        leadEmail: params.leadEmail ?? "",
+        campaignName: params.campaignName ?? "",
+        message: messageText,
+      }),
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      return { sent: false, provider: "webhook", reason: `Webhook returned ${resp.status}${errText ? `: ${errText.slice(0, 120)}` : ""}` };
+    }
+    return { sent: true, provider: "webhook" };
+  }
+
+  const phoneNumberId =
+    params.config.phoneNumberId?.trim() || process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || "";
+  const accessToken =
+    params.config.accessToken?.trim() ||
+    process.env.WHATSAPP_ACCESS_TOKEN?.trim() ||
+    params.fallbackMetaToken?.trim() ||
+    "";
+
+  if (!phoneNumberId || !accessToken) {
+    return {
+      sent: false,
+      provider: "meta_cloud",
+      reason: "WhatsApp Cloud API Phone Number ID or Access Token is not configured.",
+    };
+  }
+
+  const templateName = params.config.templateName?.trim();
+  const payload = templateName
+    ? {
+        messaging_product: "whatsapp",
+        to: toDigits,
+        type: "template",
+        template: {
+          name: templateName,
+          language: { code: params.config.templateLanguage?.trim() || "en" },
+          components: [
+            {
+              type: "body",
+              parameters: [
+                { type: "text", text: params.clientName || "Client" },
+                { type: "text", text: String(params.totalLeads) },
+                { type: "text", text: params.leadName || "New Lead" },
+                { type: "text", text: params.leadPhone || "N/A" },
+                { type: "text", text: params.campaignName || "Meta Instant Form" },
+              ],
+            },
+          ],
+        },
+      }
+    : {
+        messaging_product: "whatsapp",
+        to: toDigits,
+        type: "text",
+        text: { body: messageText },
+      };
+
+  const resp = await fetch(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify(payload),
+    }
+  );
+  const json = (await resp.json().catch(() => ({}))) as {
+    error?: { message?: string };
+  };
+  if (!resp.ok || json.error) {
+    return {
+      sent: false,
+      provider: "meta_cloud",
+      reason: json.error?.message || `WhatsApp Cloud API error (${resp.status})`,
+    };
+  }
+  return { sent: true, provider: "meta_cloud" };
 }
 
 function verifyMetaHubSignature(rawBody: Buffer | undefined, headerSig: string | undefined): boolean {
@@ -95,6 +366,7 @@ export const metaLeadWebhook = onRequest(
       pageId: string;
       leadgenId: string;
       campaignName: string;
+      summaryNotes?: string;
       source: "FB Instant Form" | "IG Lead Ad";
       receivedAtIso: string;
     }> = [];
@@ -139,35 +411,56 @@ export const metaLeadWebhook = onRequest(
       });
     }
 
-    for (const evt of capturedEvents) {
-      await db.collection("metaWebhookLeads").doc(evt.id).set({
-        ...evt,
-        uid: targetUid || null,
-        timestampMs: Date.now(),
-      });
-    }
-
     let appendedToWorkspace = false;
+    let whatsappStatus: { sent: boolean; provider: string; reason?: string } | null = null;
+
     if (targetUid && capturedEvents.length > 0) {
       const wsRef = db.collection("workspaces").doc(targetUid);
       const wsSnap = await wsRef.get();
       if (wsSnap.exists) {
-        const wsData = (wsSnap.data() ?? {}) as {
-          state?: {
-            clients?: Array<{ id?: string; name?: string; hidden?: boolean }>;
-            leads?: Array<Record<string, unknown>>;
-          };
-        };
-        const firstClient = (wsData.state?.clients ?? []).find((c) => !c.hidden);
+        const wsData = (wsSnap.data() ?? {}) as { state?: WorkspaceDocState };
+        const settings = wsData.state?.integrationSettings;
+        const metaPages = settings?.metaPages ?? [];
+        const fallbackToken = settings?.metaAccessToken?.trim() ?? "";
+
+        // Enrich real leadgen events with actual Name, Phone, Email from Meta Graph API
+        for (const evt of capturedEvents) {
+          const matchedPage = metaPages.find((p) => p.id === evt.pageId);
+          const token = matchedPage?.accessToken?.trim() || fallbackToken;
+          const details = await fetchMetaLeadDetails(evt.leadgenId, token);
+          if (details) {
+            if (details.name) evt.name = details.name;
+            if (details.phone) evt.phone = details.phone;
+            if (details.email) evt.email = details.email;
+            if (details.campaignName) evt.campaignName = details.campaignName;
+            if (details.summaryNotes) evt.summaryNotes = details.summaryNotes;
+          }
+        }
+
+        const clients = wsData.state?.clients ?? [];
+        const adAccounts = wsData.state?.adAccounts ?? [];
+        const firstPageId = capturedEvents[0]?.pageId;
+        const matchedAccount = firstPageId
+          ? adAccounts.find((a) => a.assets?.some((ast) => ast.identifier === firstPageId))
+          : undefined;
+        const matchedClient =
+          (matchedAccount
+            ? clients.find((c) => c.id === matchedAccount.clientId && !c.hidden)
+            : undefined) ?? clients.find((c) => !c.hidden);
+
         const existingLeads = Array.isArray(wsData.state?.leads) ? wsData.state.leads : [];
-        const newLeadDocs = capturedEvents.map((evt) => ({
+        const existingIds = new Set(
+          existingLeads.map((l) => String((l as { id?: unknown }).id ?? ""))
+        );
+        const freshEvents = capturedEvents.filter((evt) => !existingIds.has(evt.id));
+        const newLeadDocs = freshEvents.map((evt) => ({
           id: evt.id,
           name: evt.name,
           phone: evt.phone,
           email: evt.email,
           source: evt.source,
-          clientId: String(firstClient?.id ?? "default"),
-          clientName: String(firstClient?.name ?? "Meta Webhook"),
+          clientId: String(matchedClient?.id ?? "default"),
+          clientName: String(matchedClient?.name ?? "Meta Webhook"),
           campaignName: evt.campaignName,
           adName: evt.leadgenId,
           assignedTo: "Unassigned",
@@ -179,33 +472,157 @@ export const metaLeadWebhook = onRequest(
             {
               id: `act-${Date.now()}`,
               timestamp: nowIso,
-              text: `Captured live via Meta Webhook (${evt.leadgenId})`,
+              text: `Captured live via Meta Webhook (${evt.leadgenId})${evt.summaryNotes ? ` · ${evt.summaryNotes}` : ""}`,
             },
           ],
         }));
 
-        await wsRef.update({
-          "state.leads": [...newLeadDocs, ...existingLeads],
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        appendedToWorkspace = true;
+        const updatedLeads = [...newLeadDocs, ...existingLeads];
+        if (newLeadDocs.length > 0) {
+          await wsRef.update({
+            "state.leads": updatedLeads,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+          appendedToWorkspace = true;
+        }
+
+        const waConfig = settings?.whatsappAlerts;
+        if (waConfig?.enabled && freshEvents.length > 0) {
+          const clientId = String(matchedClient?.id ?? "default");
+          const clientLeadsTotal = updatedLeads.filter(
+            (l) => String((l as { clientId?: unknown }).clientId ?? "") === clientId
+          ).length;
+          const everyN = Math.max(1, Number(waConfig.notifyEveryNLeads ?? 1) || 1);
+          const shouldNotify =
+            everyN <= 1 ||
+            clientLeadsTotal % everyN === 0 ||
+            Math.floor((clientLeadsTotal - freshEvents.length) / everyN) <
+              Math.floor(clientLeadsTotal / everyN);
+
+          if (shouldNotify) {
+            const latestEvt = freshEvents[0];
+            const recipientPhone =
+              waConfig.recipientPhone?.trim() || matchedClient?.phone?.trim() || "";
+            whatsappStatus = await dispatchWhatsAppAlert({
+              config: waConfig,
+              fallbackMetaToken: fallbackToken,
+              recipientPhone,
+              clientName: matchedClient?.name ?? "Client",
+              totalLeads: clientLeadsTotal,
+              leadName: latestEvt.name,
+              leadPhone: latestEvt.phone,
+              leadEmail: latestEvt.email,
+              campaignName: latestEvt.campaignName,
+            }).catch((err) => ({
+              sent: false,
+              provider: waConfig.provider ?? "meta_cloud",
+              reason: err instanceof Error ? err.message : "WhatsApp dispatch failed",
+            }));
+          }
+        }
       }
+    }
+
+    for (const evt of capturedEvents) {
+      await db.collection("metaWebhookLeads").doc(evt.id).set({
+        ...evt,
+        uid: targetUid || null,
+        timestampMs: Date.now(),
+      });
     }
 
     await writePlatformLog({
       actor: "meta-webhook",
       actorUid: targetUid || undefined,
       organization: targetUid || "Meta Webhook",
-      event: `Processed ${capturedEvents.length} Meta webhook lead event(s)${appendedToWorkspace ? " -> workspace CRM" : ""}`,
+      event: `Processed ${capturedEvents.length} Meta webhook lead event(s)${appendedToWorkspace ? " -> workspace CRM" : ""}${whatsappStatus ? ` · WhatsApp: ${whatsappStatus.sent ? "sent" : whatsappStatus.reason}` : ""}`,
       category: "meta_api",
-      severity: "Info",
+      severity: whatsappStatus && !whatsappStatus.sent ? "Warning" : "Info",
     });
 
     res.status(200).json({
       ok: true,
       received: capturedEvents.length,
       appendedToWorkspace,
+      whatsappStatus,
     });
+  }
+);
+
+export const sendWhatsAppNotification = onRequest(
+  {
+    region: "us-central1",
+    cors: true,
+    maxInstances: 10,
+    timeoutSeconds: 30,
+  },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method not allowed" });
+      return;
+    }
+
+    try {
+      const user = await verifyAuthenticatedUser(req);
+      const body = (req.body ?? {}) as {
+        recipientPhone?: string;
+        clientName?: string;
+        totalLeads?: number;
+        leadName?: string;
+        leadPhone?: string;
+        leadEmail?: string;
+        campaignName?: string;
+        configOverride?: WorkspaceWhatsAppAlerts;
+      };
+
+      const wsSnap = await getAdminDb().collection("workspaces").doc(user.uid).get();
+      const wsData = (wsSnap.data() ?? {}) as { state?: WorkspaceDocState };
+      const settings = wsData.state?.integrationSettings;
+      const waConfig: WorkspaceWhatsAppAlerts = {
+        ...(settings?.whatsappAlerts ?? {}),
+        ...(body.configOverride ?? {}),
+      };
+
+      const recipientPhone =
+        body.recipientPhone?.trim() ||
+        waConfig.recipientPhone?.trim() ||
+        wsData.state?.clients?.find((c) => !c.hidden)?.phone?.trim() ||
+        "";
+
+      const result = await dispatchWhatsAppAlert({
+        config: waConfig,
+        fallbackMetaToken: settings?.metaAccessToken,
+        recipientPhone,
+        clientName: body.clientName?.trim() || "Client",
+        totalLeads: Math.max(0, Number(body.totalLeads ?? 0) || 0),
+        leadName: body.leadName?.trim(),
+        leadPhone: body.leadPhone?.trim(),
+        leadEmail: body.leadEmail?.trim(),
+        campaignName: body.campaignName?.trim() || "Meta Lead Form",
+      });
+
+      await writePlatformLog({
+        actorUid: user.uid,
+        actor: user.email || user.uid,
+        organization: user.email || "Workspace",
+        event: result.sent
+          ? `Sent WhatsApp lead alert (${body.totalLeads ?? 0} leads) to ${recipientPhone} via ${result.provider}`
+          : `WhatsApp alert skipped/failed (${result.reason ?? "unconfigured"})`,
+        category: "meta_api",
+        severity: result.sent ? "Info" : "Warning",
+      });
+
+      res.status(200).json(result);
+    } catch (err) {
+      const statusCode =
+        typeof err === "object" && err !== null && "statusCode" in err
+          ? Number((err as { statusCode: number }).statusCode) || 500
+          : 500;
+      res.status(statusCode).json({
+        sent: false,
+        error: err instanceof Error ? err.message : "WhatsApp request failed",
+      });
+    }
   }
 );
 

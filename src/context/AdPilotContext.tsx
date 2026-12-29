@@ -88,6 +88,19 @@ export interface ToastItem {
   variant?: "success" | "info" | "warning";
 }
 
+export interface WhatsAppAlertSettings {
+  enabled: boolean;
+  provider: "meta_cloud" | "webhook";
+  phoneNumberId?: string;
+  accessToken?: string;
+  templateName?: string;
+  templateLanguage?: string;
+  webhookUrl?: string;
+  recipientPhone?: string;
+  notifyEveryNLeads?: number;
+  includeLeadDetails?: boolean;
+}
+
 interface IntegrationSettings {
   autoSyncInsights: boolean;
   syncIntervalMinutes?: 1 | 5 | 15 | 30;
@@ -99,6 +112,7 @@ interface IntegrationSettings {
   metaTokenConnectedAt?: string;
   metaTokenExpiresAt?: number | null;
   metaTokenType?: "system_user" | "user" | "unknown";
+  whatsappAlerts?: WhatsAppAlertSettings;
 }
 
 export interface WorkspacePreferences {

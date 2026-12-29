@@ -17,7 +17,11 @@ export {
   telemetryIngest,
   tenantBilling,
 } from "./admin";
-export { metaLeadWebhook, sendWorkspaceEmail } from "./webhooks";
+export {
+  metaLeadWebhook,
+  sendWhatsAppNotification,
+  sendWorkspaceEmail,
+} from "./webhooks";
 
 ensureAdminApp();
 

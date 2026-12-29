@@ -179,7 +179,13 @@ export default function IntegrationsPage() {
               </div>
               <div className="rounded-lg bg-slate-50 p-3 text-[11px] text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
                 Verify Token is stored server-side. Subscribed fields:{" "}
-                <span className="font-mono">leadgen, page_messaging</span>.
+                <span className="font-mono">leadgen, page_messaging</span>.{" "}
+                <Link
+                  href="/settings/notifications"
+                  className="font-semibold text-[#1456db] hover:underline dark:text-blue-400"
+                >
+                  Configure Client WhatsApp Alerts →
+                </Link>
               </div>
             </div>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
@@ -189,6 +195,7 @@ export default function IntegrationsPage() {
                 onClick={async () => {
                   const defaultClient = clients[0];
                   const leadName = `Webhook Lead #${Math.floor(100 + Math.random() * 900)}`;
+                  const leadPhone = "+91 98765 43210";
                   setTestingWebhook(true);
                   try {
                     const target = webhookUrl.trim() || "/api/meta-webhook";
@@ -199,6 +206,7 @@ export default function IntegrationsPage() {
                         test: true,
                         uid: user?.uid ?? "",
                         name: leadName,
+                        phone: leadPhone,
                         campaignName: "Meta Lead Form",
                       }),
                     });
@@ -211,7 +219,7 @@ export default function IntegrationsPage() {
                     setTestingWebhook(false);
                     addLead({
                       name: leadName,
-                      phone: "",
+                      phone: leadPhone,
                       email: "",
                       clientId: defaultClient?.id ?? "default",
                       campaignName: "Meta Lead Form",

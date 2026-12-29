@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Coins, Columns3, UserPlus, Users } from "lucide-react";
+import { CheckCircle2, Coins, Columns3, MessageSquare, UserPlus, Users } from "lucide-react";
 import { useAdPilot } from "@/context/AdPilotContext";
 import { PrototypeBanner } from "@/components/ui/PrototypeBanner";
 import { KpiCard } from "@/components/ui/KpiCard";
@@ -12,7 +12,14 @@ import { LeadsSubNav } from "@/components/LeadsSubNav";
 import { formatIndianNumber } from "@/lib/format";
 
 export default function LeadsOverviewPage() {
-  const { filteredLeads } = useAdPilot();
+  const {
+    filteredLeads,
+    filteredCampaigns,
+    clients,
+    selectedClientId,
+    integrationSettings,
+    showToast,
+  } = useAdPilot();
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(filteredLeads.length / pageSize));
@@ -34,6 +41,49 @@ export default function LeadsOverviewPage() {
   const qualifiedRate = `${((qualifiedDisplay / Math.max(totalLeadsDisplay, 1)) * 100).toFixed(1)}% rate`;
   const closeRate = `${((convertedDisplay / Math.max(totalLeadsDisplay, 1)) * 100).toFixed(1)}% close`;
 
+  const handleSendWhatsAppSummary = () => {
+    const targetClient =
+      (selectedClientId !== "all"
+        ? clients.find((c) => c.id === selectedClientId)
+        : undefined) ?? clients.find((c) => !c.hidden);
+    const rawPhone =
+      integrationSettings.whatsappAlerts?.recipientPhone?.trim() ||
+      targetClient?.phone?.trim() ||
+      "";
+    const digits = rawPhone.replace(/\D/g, "");
+    const normalizedPhone = digits.length === 10 ? `91${digits}` : digits;
+
+    if (!normalizedPhone) {
+      showToast(
+        "Add Client WhatsApp Number",
+        "Set a phone number under Notification Settings → Automatic Client WhatsApp Lead Alerts.",
+        "warning"
+      );
+      return;
+    }
+
+    const totalCampaignLeads = filteredCampaigns.reduce((s, c) => s + c.results, 0);
+    const displayCount = Math.max(totalLeadsDisplay, totalCampaignLeads);
+    const latestLead = filteredLeads[0];
+    const lines = [
+      `Hi ${targetClient?.name || "Client"},`,
+      `Lead Update: ${displayCount} lead${displayCount === 1 ? "" : "s"} received so far.`,
+      ...(latestLead
+        ? [
+            `Latest Lead:`,
+            `Name: ${latestLead.name}`,
+            `Phone: ${latestLead.phone || "N/A"}`,
+            `Campaign: ${latestLead.campaignName}`,
+          ]
+        : []),
+    ];
+    window.open(
+      `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(lines.join("\n"))}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+  };
+
   return (
     <div className="space-y-5">
       <PrototypeBanner />
@@ -49,6 +99,20 @@ export default function LeadsOverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleSendWhatsAppSummary}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>Notify Client on WhatsApp</span>
+          </button>
+          <Link
+            href="/settings/notifications"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <span>24/7 Auto Alerts</span>
+          </Link>
           <Link
             href="/leads/kanban"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
