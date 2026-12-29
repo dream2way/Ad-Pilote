@@ -17,6 +17,7 @@ import { resolveDateWindow } from "@/lib/date-range";
 import {
   buildConnectedAssets,
   clearMetaSessionToken,
+  deleteMetaObjectOnGraph,
   fetchAllMetaAccountData,
   getEnvMetaAppId,
   getMetaSessionPages,
@@ -535,7 +536,7 @@ interface AdPilotContextValue extends PersistedState {
   updateCampaign: (id: string, patch: Partial<Campaign>) => void;
   toggleCampaignStatus: (id: string) => void;
   duplicateCampaign: (id: string) => Campaign | null;
-  deleteCampaign: (id: string, options?: { silent?: boolean }) => void;
+  deleteCampaign: (id: string, options?: { silent?: boolean }) => Promise<boolean>;
   addAdSet: (adSet: Omit<AdSet, "id" | "spent" | "reach" | "impressions" | "clicks" | "results" | "resultsLabel" | "cpl" | "ctr">) => AdSet;
   updateAdSet: (id: string, patch: Partial<AdSet>) => void;
   toggleAdSetStatus: (id: string) => void;
@@ -2419,9 +2420,36 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
     return copy;
   };
 
-  const deleteCampaign = (id: string, options?: { silent?: boolean }) => {
+  const deleteCampaign = async (
+    id: string,
+    options?: { silent?: boolean }
+  ): Promise<boolean> => {
     const target = state.campaigns.find((c) => c.id === id);
-    if (!target) return;
+    if (!target) return false;
+
+    const isMetaCampaign = target.status !== "Draft" && /^\d+$/.test(id);
+    if (isMetaCampaign && !options?.silent) {
+      const token = getActiveMetaToken();
+      if (!token) {
+        showToast(
+          "Meta reconnect required",
+          "Connect your Meta token under Integrations to delete live campaigns on Meta.",
+          "warning"
+        );
+        return false;
+      }
+      try {
+        await deleteMetaObjectOnGraph(id, token);
+      } catch (err) {
+        showToast(
+          "Meta campaign delete failed",
+          err instanceof Error ? err.message : "Could not delete campaign on Meta Ads.",
+          "warning"
+        );
+        return false;
+      }
+    }
+
     setState(
       (prev) => ({
         ...prev,
@@ -2436,9 +2464,9 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
                   id: `sec-${Date.now()}`,
                   timestamp: "Just now",
                   actor: getAuditActor(),
-                  event: `Deleted campaign draft ${target.name} (${id})`,
+                  event: `Deleted ${isMetaCampaign ? "Meta campaign" : "campaign draft"} ${target.name} (${id})`,
                   ipAddress: getAuditIp(),
-                  severity: "Info" as const,
+                  severity: isMetaCampaign ? ("Warning" as const) : ("Info" as const),
                 },
                 ...prev.securityLogs,
               ],
@@ -2447,8 +2475,14 @@ export function AdPilotProvider({ children }: { children: React.ReactNode }) {
       { immediate: true }
     );
     if (!options?.silent) {
-      showToast("Draft deleted", `Removed "${target.name}" and its local ad set & ad.`);
+      showToast(
+        isMetaCampaign ? "Campaign deleted" : "Draft deleted",
+        isMetaCampaign
+          ? `Removed "${target.name}" (${id}) from Meta Ads and AdPilot.`
+          : `Removed "${target.name}" and its local ad set & ad.`
+      );
     }
+    return true;
   };
 
   const addAdSet: AdPilotContextValue["addAdSet"] = (input) => {

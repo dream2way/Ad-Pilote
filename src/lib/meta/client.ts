@@ -522,6 +522,22 @@ export async function updateMetaObjectOnGraph(
   await graphPost(objectId, params, accessToken);
 }
 
+export async function deleteMetaObjectOnGraph(
+  objectId: string,
+  accessToken: string
+): Promise<void> {
+  await trackedMetaJsonFetch<{ success?: boolean }>(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(objectId)}`,
+    {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+    "Meta Graph API delete error"
+  );
+}
+
 interface RawAdAccount {
   id: string;
   account_id?: string;

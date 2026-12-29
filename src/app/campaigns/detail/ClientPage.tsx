@@ -17,6 +17,7 @@ export default function CampaignDetailsPage() {
   const id = searchParams.get("id");
   const { campaigns, adSets, toggleCampaignStatus, deleteCampaign } = useAdPilot();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingCampaign, setDeletingCampaign] = useState(false);
 
   const campaign = id ? campaigns.find((c) => c.id === id) : campaigns[0];
 
@@ -95,16 +96,14 @@ export default function CampaignDetailsPage() {
               <span>Edit in AI Builder</span>
             </Link>
           ) : null}
-          {campaign.status === "Draft" ? (
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-900 dark:text-rose-400"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Delete Draft</span>
-            </button>
-          ) : null}
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-900 dark:text-rose-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>{campaign.status === "Draft" ? "Delete Draft" : "Delete Campaign"}</span>
+          </button>
           <Link
             href={`/campaigns/edit?id=${campaign.id}`}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
@@ -232,30 +231,47 @@ export default function CampaignDetailsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
           <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Delete Draft &ldquo;{campaign.name}&rdquo;?
+              Delete {campaign.status === "Draft" ? "Draft" : "Campaign"} &ldquo;{campaign.name}
+              &rdquo;?
             </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              This removes the saved local draft ({campaign.id}) along with its draft ad set and ad
-              creative from AdPilot.
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              {campaign.status === "Draft"
+                ? `This removes the saved local draft (${campaign.id}) along with its draft ad set and ad creative from AdPilot.`
+                : `This permanently deletes campaign ${campaign.id} (and its ad sets & ads) from Meta Ads Manager and AdPilot. This action cannot be undone.`}
             </p>
+            {campaign.status === "Active" ? (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+                Warning: This campaign is currently Active on Meta.
+              </p>
+            ) : null}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
+                disabled={deletingCampaign}
                 onClick={() => setConfirmDelete(false)}
-                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  deleteCampaign(campaign.id);
-                  setConfirmDelete(false);
-                  router.push("/campaigns");
+                disabled={deletingCampaign}
+                onClick={async () => {
+                  setDeletingCampaign(true);
+                  const ok = await deleteCampaign(campaign.id);
+                  setDeletingCampaign(false);
+                  if (ok) {
+                    setConfirmDelete(false);
+                    router.push("/campaigns");
+                  }
                 }}
-                className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
               >
-                Delete Draft
+                {deletingCampaign
+                  ? "Deleting..."
+                  : campaign.status === "Draft"
+                    ? "Confirm Delete Draft"
+                    : "Confirm Delete Campaign"}
               </button>
             </div>
           </div>

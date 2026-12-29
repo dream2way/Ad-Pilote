@@ -62,9 +62,12 @@ function CampaignsPageContent() {
     updateQueryParams(nextStatus, search);
   const setSearch = (nextSearch: string) => updateQueryParams(statusFilter, nextSearch);
 
-  const [confirmDeleteDraft, setConfirmDeleteDraft] = useState<{ id: string; name: string } | null>(
-    null
-  );
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
+    id: string;
+    name: string;
+    status: string;
+  } | null>(null);
+  const [deletingCampaign, setDeletingCampaign] = useState(false);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -303,15 +306,19 @@ function CampaignsPageContent() {
                         >
                           {c.status === "Active" ? "Pause" : "Resume"}
                         </button>
-                        {c.status === "Draft" ? (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteDraft({ id: c.id, name: c.name })}
-                            className="font-medium text-rose-600 hover:underline dark:text-rose-400"
-                          >
-                            Delete
-                          </button>
-                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDeleteTarget({
+                              id: c.id,
+                              name: c.name,
+                              status: c.status,
+                            })
+                          }
+                          className="font-medium text-rose-600 hover:underline dark:text-rose-400"
+                        >
+                          Delete
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -331,33 +338,50 @@ function CampaignsPageContent() {
         <PaginationBar total={visible.length} />
       </div>
 
-      {confirmDeleteDraft ? (
+      {confirmDeleteTarget ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4 backdrop-blur-[1px]">
           <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Delete Draft &ldquo;{confirmDeleteDraft.name}&rdquo;?
+              Delete {confirmDeleteTarget.status === "Draft" ? "Draft" : "Campaign"} &ldquo;
+              {confirmDeleteTarget.name}&rdquo;?
             </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              This removes the saved local draft ({confirmDeleteDraft.id}) along with its draft ad
-              set and ad creative from AdPilot.
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              {confirmDeleteTarget.status === "Draft"
+                ? `This removes the saved local draft (${confirmDeleteTarget.id}) along with its draft ad set and ad creative from AdPilot.`
+                : `This permanently deletes campaign ${confirmDeleteTarget.id} (and its ad sets & ads) from Meta Ads Manager and AdPilot. This action cannot be undone.`}
             </p>
+            {confirmDeleteTarget.status === "Active" ? (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+                Warning: This campaign is currently Active on Meta.
+              </p>
+            ) : null}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmDeleteDraft(null)}
-                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
+                disabled={deletingCampaign}
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  deleteCampaign(confirmDeleteDraft.id);
-                  setConfirmDeleteDraft(null);
+                disabled={deletingCampaign}
+                onClick={async () => {
+                  setDeletingCampaign(true);
+                  const ok = await deleteCampaign(confirmDeleteTarget.id);
+                  setDeletingCampaign(false);
+                  if (ok) {
+                    setConfirmDeleteTarget(null);
+                  }
                 }}
-                className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
               >
-                Delete Draft
+                {deletingCampaign
+                  ? "Deleting..."
+                  : confirmDeleteTarget.status === "Draft"
+                    ? "Confirm Delete Draft"
+                    : "Confirm Delete Campaign"}
               </button>
             </div>
           </div>
