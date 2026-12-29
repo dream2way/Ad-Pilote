@@ -263,6 +263,7 @@ export default function NotificationSettingsPage() {
       {/* 24/7 Client WhatsApp Lead Alerts (Trigger Path A) */}
       <form
         onSubmit={handleSaveWhatsApp}
+        autoComplete="off"
         className="max-w-3xl space-y-4 rounded-xl border border-emerald-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-emerald-900/50 dark:bg-slate-900"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -298,7 +299,9 @@ export default function NotificationSettingsPage() {
             </label>
             <input
               id="wa-recipient-phone"
+              name="wa_recipient_phone"
               type="tel"
+              autoComplete="off"
               value={wa.recipientPhone ?? ""}
               onChange={(e) => updateWa({ recipientPhone: e.target.value })}
               placeholder="e.g., 919876543210"
@@ -391,9 +394,14 @@ export default function NotificationSettingsPage() {
               </label>
               <input
                 id="wa-phone-number-id"
+                name="wa_cloud_phone_number_id"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                data-lpignore="true"
                 value={wa.phoneNumberId ?? ""}
                 onChange={(e) => updateWa({ phoneNumberId: e.target.value })}
-                placeholder="From Meta WhatsApp Manager → API Setup"
+                placeholder="Numeric ID from Meta WhatsApp Manager → API Setup"
                 className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs text-slate-900 focus:border-[#1456db] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
               />
             </div>
@@ -428,7 +436,11 @@ export default function NotificationSettingsPage() {
               </label>
               <input
                 id="wa-access-token"
-                type="password"
+                name="wa_cloud_api_token"
+                type="text"
+                autoComplete="off"
+                data-lpignore="true"
+                style={{ WebkitTextSecurity: "disc" } as React.CSSProperties}
                 value={wa.accessToken ?? ""}
                 onChange={(e) => updateWa({ accessToken: e.target.value })}
                 placeholder="Optional if System User token has WhatsApp"
