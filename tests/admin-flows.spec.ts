@@ -23,7 +23,7 @@ test.describe("Platform Admin Panel Flows", () => {
 
     await page.getByLabel("Select Meera Nair").check();
     await page.getByRole("button", { name: "Suspend", exact: true }).click();
-    await expect(page.getByText("Suspended", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Suspended" })).toBeVisible();
 
     await page.goto("/admin/logs");
     await expect(page.getByRole("heading", { name: "Platform Activity Logs" })).toBeVisible();
@@ -39,10 +39,10 @@ test.describe("Platform Admin Panel Flows", () => {
     await page.getByRole("button", { name: /New Organization/i }).click();
     await page.getByLabel("Organization Name").fill("Veloce Performance");
     await page.getByRole("button", { name: "Create Organization" }).click();
-    await expect(page.getByText("Veloce Performance")).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Veloce Performance" })).toBeVisible();
 
     await page.goto("/admin/subscriptions");
-    await expect(page.getByText("Veloce Performance")).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Veloce Performance" })).toBeVisible();
     await page.getByRole("button", { name: "Invoice" }).first().click();
     await page.getByRole("button", { name: "Record Paid Invoice" }).click();
     await expect(page.getByText("Platform Invoices")).toBeVisible();
